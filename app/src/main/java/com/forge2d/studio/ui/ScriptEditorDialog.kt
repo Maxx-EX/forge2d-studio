@@ -48,7 +48,9 @@ fun ScriptEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
-    var text by remember { mutableStateOf(initial) }
+    var value by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial)) }
+    var aiOpen by remember { mutableStateOf(false) }
+    val text = value.text
     var name by remember { mutableStateOf(fileName) }
     var showApi by remember { mutableStateOf(true) }
 
@@ -68,6 +70,15 @@ fun ScriptEditorDialog(
                         )
                     }
                     Text(
+                        "AI",
+                        color = Forge.violet,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { aiOpen = true }
+                            .padding(horizontal = 8.dp)
+                    )
+                    Text(
                         if (showApi) "隐藏 API" else "API 速查",
                         color = Forge.accent,
                         fontSize = 10.sp,
@@ -81,20 +92,11 @@ fun ScriptEditorDialog(
                 }
                 HorizontalDivider(color = Forge.stroke)
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Forge.bg).padding(10.dp)) {
-                        BasicTextField(
-                            value = text,
-                            onValueChange = { text = it },
-                            textStyle = TextStyle(
-                                color = Forge.text,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            ),
-                            cursorBrush = SolidColor(Forge.accent),
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
+                    CodeEditor(
+                        value = value,
+                        onValueChange = { value = it },
+                        modifier = Modifier.weight(1f).fillMaxHeight().background(Forge.bg)
+                    )
                     if (showApi) {
                         Box(Modifier.width(280.dp).fillMaxHeight().background(Forge.panel)) {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)) {
@@ -172,6 +174,19 @@ fun ScriptEditorDialog(
                         }
                     }
                 }
+            }
+
+            if (aiOpen) {
+                AiSheet(
+                    title = name,
+                    initialPrompt = "",
+                    codeContext = value.text,
+                    onDismiss = { aiOpen = false },
+                    onInsert = { code ->
+                        value = androidx.compose.ui.text.input.TextFieldValue(code)
+                        aiOpen = false
+                    }
+                )
             }
         }
     }

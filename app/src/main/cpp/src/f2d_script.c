@@ -20,6 +20,12 @@ extern void f2d_engine_goto_scene(const char* name);
 extern int  f2d_engine_sound_by_name(const char* name);
 extern void f2d_engine_play_sound(int id, float vol, bool loop);
 extern float f2d_engine_time(void);
+extern void f2d_engine_shake(float amp, float dur);
+extern void f2d_engine_set_time_scale(float v);
+extern float f2d_engine_time_scale(void);
+extern void f2d_engine_set_camera_bounds(float x, float y, float w, float h);
+extern void f2d_engine_clear_camera_bounds(void);
+extern void f2d_engine_fade(float dur);
 extern float f2d_engine_cam_x(void);
 extern float f2d_engine_cam_y(void);
 extern void f2d_engine_set_label(int node, const char* text);
@@ -582,6 +588,7 @@ static bool builtin_var(Scene* s, Instance* in, const char* name, float dt, Valu
     if (strcmp(name, "iy") == 0) { *out = vnum(f2d_engine_input_axis(1)); return true; }
     if (strcmp(name, "cam_x") == 0) { *out = vnum(f2d_engine_cam_x()); return true; }
     if (strcmp(name, "cam_y") == 0) { *out = vnum(f2d_engine_cam_y()); return true; }
+    if (strcmp(name, "time_scale") == 0) { *out = vnum(f2d_engine_time_scale()); return true; }
     if (!n) return false;
     if (strcmp(name, "x") == 0) { *out = vnum(n->pos.x); return true; }
     if (strcmp(name, "y") == 0) { *out = vnum(n->pos.y); return true; }
@@ -750,6 +757,29 @@ static Value call_native(Scene* s, Instance* in, const char* name, Value* args, 
     if (strcmp(name, "emit") == 0) {
         if (n) f2d_emitter_burst(s, in->node, argc > 0 ? (int)a0 : 14);
         return vnum(0);
+    }
+    if (strcmp(name, "time_scale") == 0) {
+        f2d_engine_set_time_scale(argc > 0 ? (float)a0 : 1.0f);
+        return vnum(0);
+    }
+    if (strcmp(name, "cam_bounds") == 0) {
+        f2d_engine_set_camera_bounds((float)a0, (float)a1, (float)a2, (float)a3);
+        return vnum(0);
+    }
+    if (strcmp(name, "cam_free") == 0) {
+        f2d_engine_clear_camera_bounds();
+        return vnum(0);
+    }
+    if (strcmp(name, "fade") == 0) {
+        f2d_engine_fade(argc > 0 ? (float)a0 : 0.35f);
+        return vnum(0);
+    }
+    if (strcmp(name, "shake") == 0) {
+        f2d_engine_shake(argc > 0 ? (float)a0 : 6.0f, argc > 1 ? (float)a1 : 0.28f);
+        return vnum(0);
+    }
+    if (strcmp(name, "lerp") == 0) {
+        return vnum(a0 + (a1 - a0) * a2);
     }
     if (strcmp(name, "text") == 0) {
         if (n) {

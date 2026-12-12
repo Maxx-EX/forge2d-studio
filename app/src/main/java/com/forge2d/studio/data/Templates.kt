@@ -22,14 +22,23 @@ object Templates {
         Template("platformer", "平台跳跃", "重力 / 碰撞 / 瓦片地图 / 敌人 / 相机跟随", "PLATFORMER"),
         Template("rpg", "俯视 RPG", "八向移动 / NPC / 触发区 / 无重力世界", "TOP-DOWN"),
         Template("shmup", "弹幕射击", "对象模板生成 / 自动开火 / 粒子 / 定时器", "SHMUP"),
+        Template("demo", "示例游戏 · 黑曜石行动", "三关完整平台游戏：瓦片关卡 / 敌人 / 金币 / 通关切场景", "FULL GAME"),
         Template("empty", "空白工程", "只有一个相机和网格，从零开始", "BLANK")
     )
 
-    fun build(templateId: String): Pair<String, Map<String, String>> = when (templateId) {
-        "platformer" -> platformer()
-        "rpg" -> rpg()
-        "shmup" -> shmup()
-        else -> empty()
+    /** a full game: main scene + extra scenes + scripts */
+    data class Game(
+        val main: String,
+        val scripts: Map<String, String>,
+        val extraScenes: Map<String, String> = emptyMap()
+    )
+
+    fun build(templateId: String): Game = when (templateId) {
+        "platformer" -> Game(platformer().first, platformer().second)
+        "rpg" -> Game(rpg().first, rpg().second)
+        "shmup" -> Game(shmup().first, shmup().second)
+        "demo" -> demo()
+        else -> Game(empty().first, empty().second)
     }
 
     /* ------------------------------------------------------------------ */
@@ -422,9 +431,15 @@ on update(dt) {
     emit(6)
   }
 
-  if (y > 760) {
-    setpos(160, 300)
-    push(0, 0)
+  # 释放跳跃键时截断上升速度（可变跳跃高度）
+  if (action("jump") == 0 && vy < -180) {
+    push(0, -(vy * 0.55))
+  }
+
+  # 掉出关卡 -> 淡出重开
+  if (y > 700) {
+    fade(0.3)
+    restart()
   }
 }
 """
@@ -432,7 +447,8 @@ on update(dt) {
     private const val COIN_SCRIPT = """on collide(other) {
   if (other == "Hero") {
     play("coin")
-    emit(12)
+    emit(14)
+    shake(1.2, 0.10)
     destroy()
   }
 }
@@ -454,7 +470,8 @@ on update(dt) {
 on collide(other) {
   if (other == "Hero") {
     play("hit")
-    emit(8)
+    emit(10)
+    shake(3.0, 0.16)
   }
 }
 """
@@ -571,4 +588,215 @@ on update(dt) {
 
 }
 """
+
+    /* ------------------------------------------------------------------ */
+    /* 4. demo game · Obsidian Run (three levels, real tilemaps)            */
+    /* ------------------------------------------------------------------ */
+    private class Level(val cols: Int, val rows: Int) {
+        val tiles = IntArray(cols * rows)
+        val coins = ArrayList<IntArray>()
+        val slimes = ArrayList<IntArray>()
+        var startC = 3
+        var startR = 12
+        var goalC = cols - 3
+        var goalR = 12
+
+        fun set(c: Int, r: Int, t: Int) {
+            if (c in 0 until cols && r in 0 until rows) tiles[r * cols + c] = t
+        }
+
+        fun ground(from: Int, to: Int, top: Int) {
+            for (c in from..to) {
+                set(c, top, 1)
+                for (r in top + 1 until rows) set(c, r, 2)
+            }
+        }
+
+        fun platform(from: Int, to: Int, row: Int, t: Int = 7) {
+            for (c in from..to) set(c, row, t)
+        }
+
+        fun spikes(from: Int, to: Int, row: Int) {
+            for (c in from..to) set(c, row, 8)
+        }
+
+        fun coin(c: Int, r: Int) = coins.add(intArrayOf(c, r))
+        fun slime(c: Int, r: Int) = slimes.add(intArrayOf(c, r))
+    }
+
+    private fun levelScene(name: String, lv: Level, goalScript: String): String {
+        val tileArr = JSONArray()
+        lv.tiles.forEach { tileArr.put(it) }
+
+        val nodes = ArrayList<JSONObject>()
+        nodes.add(node(0, "World"))
+
+        val ground = node(1, "Ground", kind = 3, x = 0f, y = 0f, w = (lv.cols * 32).toFloat(), h = (lv.rows * 32).toFloat())
+        ground.put("ax", 0.0)
+        ground.put("ay", 0.0)
+        ground.put("z", 0)
+        ground.tilemapTex("tiles")
+        val tm = ground.getJSONObject("tm")
+        tm.put("cols", lv.cols)
+        tm.put("rows", lv.rows)
+        tm.put("tile", 32.0)
+        tm.put("setCols", 8)
+        tm.put("setRows", 8)
+        tm.put("tiles", tileArr)
+        nodes.add(ground)
+
+        val hero = node(2, "Hero", kind = 1, x = lv.startC * 32f + 16f, y = lv.startR * 32f + 16f, w = 32f, h = 44f)
+        hero.sprite("actors", Assets.A_HERO_WALK, frames = 3, fps = 10f)
+        hero.put("z", 20)
+        hero.tag("player")
+        hero.body(2, 13f, 21f, gravity = 1f, fric = 0.35f)
+        hero.script("player.fgs")
+        nodes.add(hero)
+
+        var id = 3
+        for ((i, c) in lv.coins.withIndex()) {
+            val coin = node(id++, "Coin$i", kind = 1, x = c[0] * 32f + 16f, y = c[1] * 32f + 16f, w = 24f, h = 24f)
+            coin.sprite("actors", Assets.A_COIN)
+            coin.put("z", 12)
+            coin.body(3, 11f, 11f, gravity = 0f, layer = 2, mask = 1)
+            coin.tag("coin")
+            coin.script("coin.fgs")
+            nodes.add(coin)
+        }
+
+        for ((i, c) in lv.slimes.withIndex()) {
+            val slime = node(id++, "Slime$i", kind = 1, x = c[0] * 32f + 16f, y = c[1] * 32f + 16f, w = 34f, h = 28f)
+            slime.sprite("actors", Assets.A_SLIME, frames = 3, fps = 6f)
+            slime.put("z", 18)
+            slime.body(2, 15f, 12f, gravity = 1f, fric = 0.4f)
+            slime.tag("enemy")
+            slime.script("slime.fgs")
+            nodes.add(slime)
+        }
+
+        val goal = node(id++, "Goal", kind = 1, x = lv.goalC * 32f + 16f, y = lv.goalR * 32f + 16f, w = 40f, h = 48f)
+        goal.sprite("actors", Assets.A_FLAG)
+        goal.put("z", 15)
+        goal.body(3, 20f, 24f, gravity = 0f, layer = 2, mask = 1)
+        goal.tag("goal")
+        goal.script(goalScript)
+        nodes.add(goal)
+
+        val hud = node(id++, "HUD", kind = 2, x = 0f, y = -50f, w = 260f, h = 22f, parent = 2)
+        hud.put("text", name.uppercase())
+        hud.put("fontScale", 1.0)
+        hud.put("align", 1)
+        hud.put("z", 90)
+        nodes.add(hud)
+
+        return scene(name, 0f, 1800f, nodes)
+    }
+
+    private fun goalScriptVar(next: String, worldW: Float, worldH: Float): String = """var done = 0
+
+on start {
+  cam_bounds(0, 0, $worldW, $worldH)
+}
+
+on collide(other) {
+  if (other == "Hero" && done == 0) {
+    done = 1
+    play("win")
+    emit(60)
+    shake(4.0, 0.2)
+    fade(0.45)
+    log("level clear")
+    goto_scene("$next")
+  }
+}
+"""
+
+    private fun winScene(): String {
+        val nodes = ArrayList<JSONObject>()
+        nodes.add(node(0, "World"))
+        val title = node(1, "Title", kind = 2, x = 0f, y = 240f, w = 400f, h = 60f)
+        title.put("text", "ALL CLEAR")
+        title.put("fontScale", 3.0)
+        title.put("align", 1)
+        title.put("tint", "#ff3be0c0")
+        title.put("z", 5)
+        nodes.add(title)
+        val sub = node(2, "Sub", kind = 2, x = 0f, y = 320f, w = 400f, h = 40f)
+        sub.put("text", "FORGE2D · OBSIDIAN RUN")
+        sub.put("fontScale", 1.0)
+        sub.put("align", 1)
+        sub.put("tint", "#ff8492a6")
+        sub.put("z", 5)
+        nodes.add(sub)
+        return scene("Win", 0f, 0f, nodes)
+    }
+
+    private fun demo(): Game {
+        /* ---- level 1: teach running + jumping ---- */
+        val l1 = Level(48, 18).apply {
+            ground(0, 17, 14)
+            ground(20, 33, 14)
+            ground(36, 47, 14)
+            platform(10, 13, 11)
+            platform(23, 26, 10)
+            platform(29, 31, 12, 4)
+            coin(11, 10); coin(12, 10); coin(24, 9); coin(25, 9); coin(38, 12); coin(39, 12)
+            slime(24, 13); slime(40, 13)
+            startC = 3; startR = 12
+            goalC = 45; goalR = 12
+        }
+
+        /* ---- level 2: spikes and one-way platforms ---- */
+        val l2 = Level(52, 18).apply {
+            ground(0, 15, 14)
+            ground(19, 30, 14)
+            ground(34, 51, 14)
+            spikes(8, 10, 13)
+            spikes(23, 25, 13)
+            platform(16, 18, 11)
+            platform(31, 33, 11)
+            platform(20, 22, 9)
+            platform(40, 44, 11, 4)
+            coin(16, 10); coin(17, 10); coin(21, 8); coin(41, 10); coin(42, 10); coin(43, 10)
+            slime(26, 13); slime(44, 13); slime(46, 13)
+            startC = 3; startR = 12
+            goalC = 49; goalR = 12
+        }
+
+        /* ---- level 3: ice + long jumps ---- */
+        val l3 = Level(56, 18).apply {
+            ground(0, 12, 14)
+            ground(16, 26, 14)
+            ground(30, 41, 14)
+            ground(45, 55, 14)
+            for (c in 16..26) { set(c, 14, 12) }
+            for (c in 30..41) { set(c, 14, 12) }
+            spikes(34, 36, 13)
+            platform(13, 15, 11, 7)
+            platform(27, 29, 11, 7)
+            platform(42, 44, 11, 7)
+            platform(20, 22, 9, 7)
+            coin(13, 10); coin(14, 10); coin(21, 8); coin(28, 10); coin(43, 10); coin(50, 12)
+            slime(24, 13); slime(38, 13); slime(48, 13); slime(52, 13)
+            startC = 3; startR = 12
+            goalC = 53; goalR = 12
+        }
+
+        return Game(
+            main = levelScene("Level1", l1, "goal_l1.fgs"),
+            scripts = mapOf(
+                "player.fgs" to PLAYER_SCRIPT,
+                "coin.fgs" to COIN_SCRIPT,
+                "slime.fgs" to SLIME_SCRIPT,
+                "goal_l1.fgs" to goalScriptVar("Level2", 48 * 32f, 18 * 32f),
+                "goal_l2.fgs" to goalScriptVar("Level3", 52 * 32f, 18 * 32f),
+                "goal_l3.fgs" to goalScriptVar("Win", 56 * 32f, 18 * 32f)
+            ),
+            extraScenes = mapOf(
+                "Level2" to levelScene("Level2", l2, "goal_l2.fgs"),
+                "Level3" to levelScene("Level3", l3, "goal_l3.fgs"),
+                "Win" to winScene()
+            )
+        )
+    }
 }

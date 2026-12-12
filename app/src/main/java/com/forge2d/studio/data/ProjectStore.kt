@@ -62,11 +62,20 @@ object ProjectStore {
         return out
     }
 
-    fun create(ctx: Context, name: String, template: String, scene: String, scripts: Map<String, String>): ProjectMeta {
+    fun create(
+        ctx: Context,
+        name: String,
+        template: String,
+        scene: String,
+        scripts: Map<String, String>,
+        extraScenes: Map<String, String> = emptyMap()
+    ): ProjectMeta {
         val id = "p" + System.currentTimeMillis().toString(36)
         val d = dir(ctx, id)
         File(d, "scripts").mkdirs()
+        File(d, "scenes").mkdirs()
         File(d, "scene.json").writeText(scene)
+        for ((n, js) in extraScenes) File(File(d, "scenes"), "$n.json").writeText(js)
         for ((n, src) in scripts) File(File(d, "scripts"), n).writeText(src)
         val meta = ProjectMeta(id, name, template, System.currentTimeMillis(), 0)
         writeMeta(ctx, id, meta)
@@ -103,6 +112,25 @@ object ProjectStore {
 
     fun writeScene(ctx: Context, id: String, json: String) {
         File(dir(ctx, id), "scene.json").writeText(json)
+    }
+
+    fun writeExtraScene(ctx: Context, id: String, name: String, json: String) {
+        val d = File(dir(ctx, id), "scenes")
+        if (!d.exists()) d.mkdirs()
+        File(d, "$name.json").writeText(json)
+    }
+
+    /** extra (non-main) scenes, keyed by scene name */
+    fun readExtraScenes(ctx: Context, id: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val d = File(dir(ctx, id), "scenes")
+        if (!d.exists()) d.mkdirs()
+        d.listFiles()?.sortedBy { it.name }?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".json")) {
+                out[f.name.removeSuffix(".json")] = f.readText()
+            }
+        }
+        return out
     }
 
     fun readScripts(ctx: Context, id: String): Map<String, String> {

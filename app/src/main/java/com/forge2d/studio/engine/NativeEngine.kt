@@ -40,8 +40,31 @@ object NativeEngine {
     external fun nativeSetStr(id: Int, key: String, value: String)
     external fun nativePick(sx: Float, sy: Float): Int
     external fun nativeScreenToWorld(sx: Float, sy: Float): FloatArray
+    external fun nativeWorldToScreen(wx: Float, wy: Float): FloatArray
     external fun nativeTilemapInit(id: Int, cols: Int, rows: Int, tile: Float)
     external fun nativeTileSet(id: Int, index: Int, value: Int)
+
+    /* ---- editor services (C side) ---- */
+    external fun nativeHighlight(src: String): IntArray?
+    external fun nativeComplete(src: String, caret: Int, kindOut: IntArray): Array<String>?
+    external fun nativeTilePaint(id: Int, col: Int, row: Int, tile: Int): Int
+    external fun nativePaintWorld(id: Int, wx: Float, wy: Float, tile: Int): Int
+
+    /* 3.2 runtime knobs */
+    external fun nativeTimeScale(v: Float)
+    external fun nativeGetTimeScale(): Float
+    external fun nativeCamBounds(x: Float, y: Float, w: Float, h: Float)
+    external fun nativeCamFree()
+    external fun nativeFade(dur: Float)
+    external fun nativeTileGet(id: Int, col: Int, row: Int): Int
+    external fun nativeTileFill(id: Int, col: Int, row: Int, tile: Int, replace: Int): Int
+    external fun nativeTileRect(id: Int, c0: Int, r0: Int, c1: Int, r1: Int, tile: Int): Int
+    external fun nativeTileResize(id: Int, cols: Int, rows: Int): Int
+    external fun nativeTileInfo(id: Int): IntArray?
+    external fun nativeTileCells(id: Int): IntArray?
+    external fun nativeTileSetCells(id: Int, cells: IntArray): Int
+    external fun nativeTileSetup(id: Int, texName: String, tilePx: Int, setCols: Int, setRows: Int)
+    external fun nativeTileWorldToCell(id: Int, wx: Float, wy: Float): IntArray?
     external fun nativeBurst(id: Int)
 
     /* ---- assets ---- */

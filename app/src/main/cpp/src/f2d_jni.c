@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "f2d_core.h"
+#include "f2d_editor.h"
 #include "f2d_engine.h"
 #include "f2d_scene.h"
 #include "f2d_script.h"
@@ -417,4 +418,200 @@ JNIEXPORT void JNICALL FN(nativeGotoScene)(JNIEnv* env, jclass cls, jstring name
 JNIEXPORT jstring JNICALL FN(nativeVersion)(JNIEnv* env, jclass cls) {
     (void)cls;
     return (*env)->NewStringUTF(env, F2D_VERSION " " F2D_BUILD_CODENAME);
+}
+
+/* ============================================================
+ * editor services: highlighter / completion / tilemap authoring
+ * ============================================================ */
+JNIEXPORT jintArray JNICALL FN(nativeHighlight)(JNIEnv* env, jclass cls, jstring src) {
+    (void)cls;
+    static int buf[4096 * 3];
+    const char* s = (*env)->GetStringUTFChars(env, src, NULL);
+    int n = s ? f2d_editor_highlight(s, buf, 4096) : 0;
+    if (s) (*env)->ReleaseStringUTFChars(env, src, s);
+    jintArray arr = (*env)->NewIntArray(env, n * 3);
+    if (arr && n > 0) (*env)->SetIntArrayRegion(env, arr, 0, n * 3, (const jint*)buf);
+    return arr;
+}
+
+JNIEXPORT jobjectArray JNICALL FN(nativeComplete)(JNIEnv* env, jclass cls, jstring src, jint caret, jintArray kindOut) {
+    (void)cls;
+    static char names[F2D_CP_MAX][32];
+    static char pack[F2D_CP_MAX * 32];
+    int kinds[F2D_CP_MAX];
+    const char* s = (*env)->GetStringUTFChars(env, src, NULL);
+    int n = s ? f2d_editor_complete(s, caret, pack, (int)sizeof(pack), kinds, F2D_CP_MAX) : 0;
+    if (s) (*env)->ReleaseStringUTFChars(env, src, s);
+
+    /* split the packed NUL-separated names */
+    int off = 0;
+    for (int i = 0; i < n; i++) {
+        int l = (int)strlen(pack + off);
+        if (l > 31) l = 31;
+        memcpy(names[i], pack + off, (size_t)l);
+        names[i][l] = 0;
+        off += (int)strlen(pack + off) + 1;
+    }
+
+    jclass strCls = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray out = (*env)->NewObjectArray(env, n, strCls, NULL);
+    for (int i = 0; i < n && out; i++) {
+        jstring js = (*env)->NewStringUTF(env, names[i]);
+        (*env)->SetObjectArrayElement(env, out, i, js);
+        (*env)->DeleteLocalRef(env, js);
+    }
+    if (kindOut) (*env)->SetIntArrayRegion(env, kindOut, 0, n, (const jint*)kinds);
+    return out;
+}
+
+static Node* node_of(int id) {
+    Scene* s = f2d_engine_scene();
+    if (id < 0 || id >= F2D_MAX_NODES) return NULL;
+    if (!s->nodes[id].alive) return NULL;
+    return &s->nodes[id];
+}
+
+JNIEXPORT jint JNICALL FN(nativeTilePaint)(JNIEnv* env, jclass cls, jint id, jint col, jint row, jint tile) {
+    (void)env; (void)cls;
+    return f2d_tile_set(node_of(id), col, row, tile);
+}
+
+JNIEXPORT jint JNICALL FN(nativeTileGet)(JNIEnv* env, jclass cls, jint id, jint col, jint row) {
+    (void)env; (void)cls;
+    return f2d_tile_get(node_of(id), col, row);
+}
+
+JNIEXPORT jint JNICALL FN(nativeTileFill)(JNIEnv* env, jclass cls, jint id, jint col, jint row, jint tile, jint replace) {
+    (void)env; (void)cls;
+    return f2d_tile_fill(node_of(id), col, row, tile, replace);
+}
+
+JNIEXPORT jint JNICALL FN(nativeTileRect)(JNIEnv* env, jclass cls, jint id, jint c0, jint r0, jint c1, jint r1, jint tile) {
+    (void)env; (void)cls;
+    return f2d_tile_rect(node_of(id), c0, r0, c1, r1, tile);
+}
+
+JNIEXPORT jint JNICALL FN(nativeTileResize)(JNIEnv* env, jclass cls, jint id, jint cols, jint rows) {
+    (void)env; (void)cls;
+    return f2d_tile_resize(node_of(id), cols, rows);
+}
+
+JNIEXPORT jintArray JNICALL FN(nativeTileInfo)(JNIEnv* env, jclass cls, jint id) {
+    (void)cls;
+    Node* n = node_of(id);
+    jint buf[5] = {0, 0, 0, 0, 0};
+    if (n) {
+        buf[0] = n->tm.cols;
+        buf[1] = n->tm.rows;
+        buf[2] = (jint)n->tm.tile;
+        buf[3] = n->tm.set_cols;
+        buf[4] = n->tm.set_rows;
+    }
+    jintArray arr = (*env)->NewIntArray(env, 5);
+    (*env)->SetIntArrayRegion(env, arr, 0, 5, buf);
+    return arr;
+}
+
+JNIEXPORT jintArray JNICALL FN(nativeTileCells)(JNIEnv* env, jclass cls, jint id) {
+    (void)cls;
+    Node* n = node_of(id);
+    if (!n || !n->tm.data || n->tm.cols <= 0) return NULL;
+    int total = n->tm.cols * n->tm.rows;
+    jint* tmp = (jint*)malloc(sizeof(jint) * (size_t)total);
+    if (!tmp) return NULL;
+    for (int i = 0; i < total; i++) tmp[i] = n->tm.data[i];
+    jintArray arr = (*env)->NewIntArray(env, total);
+    if (arr) (*env)->SetIntArrayRegion(env, arr, 0, total, tmp);
+    free(tmp);
+    return arr;
+}
+
+JNIEXPORT jint JNICALL FN(nativeTileSetCells)(JNIEnv* env, jclass cls, jint id, jintArray cells) {
+    (void)cls;
+    Node* n = node_of(id);
+    if (!n || !n->tm.data) return 0;
+    int total = n->tm.cols * n->tm.rows;
+    int given = (*env)->GetArrayLength(env, cells);
+    if (given < total) total = given;
+    jint* tmp = (jint*)malloc(sizeof(jint) * (size_t)total);
+    if (!tmp) return 0;
+    (*env)->GetIntArrayRegion(env, cells, 0, total, tmp);
+    for (int i = 0; i < total; i++) n->tm.data[i] = (uint8_t)(tmp[i] < 0 ? 0 : (tmp[i] > 255 ? 255 : tmp[i]));
+    free(tmp);
+    return total;
+}
+
+/* sets tileset texture + grid + tile size in one shot (after an import) */
+JNIEXPORT void JNICALL FN(nativeTileSetup)(JNIEnv* env, jclass cls, jint id, jstring texName, jint tilePx, jint setCols, jint setRows) {
+    (void)cls;
+    Node* n = node_of(id);
+    if (!n) return;
+    const char* tn = (*env)->GetStringUTFChars(env, texName, NULL);
+    if (tn) {
+        n->tm.tex = f2d_tex_lookup(tn);
+        (*env)->ReleaseStringUTFChars(env, texName, tn);
+    }
+    n->tm.tile = (float)(tilePx > 0 ? tilePx : 32);
+    n->tm.set_cols = setCols > 0 ? setCols : 8;
+    n->tm.set_rows = setRows > 0 ? setRows : 8;
+    n->size = v2((float)n->tm.cols * n->tm.tile, (float)n->tm.rows * n->tm.tile);
+}
+
+JNIEXPORT jintArray JNICALL FN(nativeTileWorldToCell)(JNIEnv* env, jclass cls, jint id, jfloat wx, jfloat wy) {
+    (void)cls;
+    int c = -1, r = -1;
+    f2d_tile_world_to_cell(node_of(id), wx, wy, &c, &r);
+    jint buf[2] = {c, r};
+    jintArray arr = (*env)->NewIntArray(env, 2);
+    (*env)->SetIntArrayRegion(env, arr, 0, 2, buf);
+    return arr;
+}
+
+JNIEXPORT jfloatArray JNICALL FN(nativeWorldToScreen)(JNIEnv* env, jclass cls, jfloat wx, jfloat wy) {
+    (void)cls;
+    float sx = 0, sy = 0;
+    f2d_engine_world_to_screen(wx, wy, &sx, &sy);
+    jfloat buf[2] = {sx, sy};
+    jfloatArray arr = (*env)->NewFloatArray(env, 2);
+    (*env)->SetFloatArrayRegion(env, arr, 0, 2, buf);
+    return arr;
+}
+
+/* one round-trip per painted cell: world point -> cell -> write */
+JNIEXPORT jint JNICALL FN(nativePaintWorld)(JNIEnv* env, jclass cls, jint id, jfloat wx, jfloat wy, jint tile) {
+    (void)env; (void)cls;
+    Node* n = node_of(id);
+    if (!n) return 0;
+    int c = -1, r = -1;
+    f2d_tile_world_to_cell(n, wx, wy, &c, &r);
+    if (!f2d_tile_set(n, c, r, tile)) return -1;
+    return r * n->tm.cols + c + 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3.2 runtime knobs                                                   */
+/* ------------------------------------------------------------------ */
+JNIEXPORT void JNICALL FN(nativeTimeScale)(JNIEnv* env, jclass cls, jfloat v) {
+    (void)env; (void)cls;
+    f2d_engine_set_time_scale(v);
+}
+
+JNIEXPORT jfloat JNICALL FN(nativeGetTimeScale)(JNIEnv* env, jclass cls) {
+    (void)env; (void)cls;
+    return f2d_engine_time_scale();
+}
+
+JNIEXPORT void JNICALL FN(nativeCamBounds)(JNIEnv* env, jclass cls, jfloat x, jfloat y, jfloat w, jfloat h) {
+    (void)env; (void)cls;
+    f2d_engine_set_camera_bounds(x, y, w, h);
+}
+
+JNIEXPORT void JNICALL FN(nativeCamFree)(JNIEnv* env, jclass cls) {
+    (void)env; (void)cls;
+    f2d_engine_clear_camera_bounds();
+}
+
+JNIEXPORT void JNICALL FN(nativeFade)(JNIEnv* env, jclass cls, jfloat dur) {
+    (void)env; (void)cls;
+    f2d_engine_fade(dur);
 }

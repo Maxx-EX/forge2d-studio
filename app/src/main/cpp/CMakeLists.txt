@@ -14,6 +14,7 @@ add_library(forge2d SHARED
         src/f2d_audio.c
         src/f2d_script.c
         src/f2d_engine.c
+        src/f2d_editor.c
         src/f2d_jni.c)
 
 target_include_directories(forge2d PRIVATE include)

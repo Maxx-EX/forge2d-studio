@@ -75,6 +75,9 @@ object Assets {
         )
     }
 
+    /** the built-in 8x8 tileset bitmap, for the palette UI */
+    fun builtinTiles(): Bitmap = buildTiles()
+
     fun uploadAll() {
         upload("font", buildFont())
         upload("actors", buildActors())
@@ -82,12 +85,15 @@ object Assets {
         registerSounds()
     }
 
-    private fun upload(name: String, bmp: Bitmap) {
+    /** uploads any bitmap (imported tilesets use this) */
+    fun uploadBitmap(name: String, bmp: Bitmap) = upload(name, bmp, recycle = false)
+
+    private fun upload(name: String, bmp: Bitmap, recycle: Boolean = true) {
         val buf = ByteBuffer.allocateDirect(bmp.width * bmp.height * 4).order(ByteOrder.nativeOrder())
         bmp.copyPixelsToBuffer(buf)
         buf.rewind()
         NativeEngine.nativeUploadTexture(name, buf, bmp.width, bmp.height)
-        bmp.recycle()
+        if (recycle) bmp.recycle()
     }
 
     /* ------------------------------------------------------------------ */

@@ -7,12 +7,15 @@
 
 | | |
 |---|---|
-| 引擎版本 | `3.0.0` · codename **Obsidian** |
+| 引擎版本 | `3.2.0` · codename **Obsidian** |
 | 内核 | C11，零第三方依赖，9 个模块 / ~4.8k 行 |
-| 编辑器 | Kotlin 2.0 + Compose（Material3），~3.3k 行 |
-| 渲染 | OpenGL ES 3.0，单 VBO 批渲染，预乘 alpha |
+| 编辑器 | Kotlin 2.0 + Compose（Material3，浅色 low-glare 主题），~4.2k 行 |
+| 渲染 | OpenGL ES 3.0，单 VBO 批渲染，预乘 alpha，天空渐变 + 文字软阴影 |
+| 帧率 | vsync 可变步长，**60 / 90 / 120 / 144 / 165 / 240 Hz 自适应**（`Surface.setFrameRate` + 最高显示模式） |
 | 物理 | AABB / 圆体、瓦片地图、单向平台、触发器 |
 | 脚本 | ForgeScript（树遍历解释器，热编译，错误行号回传） |
+| 编辑器服务 | 语法高亮 / 代码补全 / 瓦片绘制 **用 C 写**（`f2d_editor.c`） |
+| AI | 内置 OpenAI 兼容对话，生成脚本 / 解释报错，可直接插入编辑器 |
 | 音频 | AAudio 低延迟，16 voice 软件混音，失败自动降级静音 |
 | 最低系统 | Android 8.0（API 26），arm64-v8a / armeabi-v7a / x86_64 |
 
@@ -20,10 +23,16 @@
 
 ## 1. 它能做什么
 
-- **三套可直接运行的模板**：平台跳跃（重力/瓦片/敌人/相机跟随）、俯视 RPG（八向移动/NPC/宝箱/触发区）、弹幕射击（对象模板生成/自动开火/粒子）。
+- **打开即代码**：启动不进列表，直接打开上次工程的脚本 —— 改一行、点「运行」就跑；左上角箭头才进工程列表。
+- **浅色 low-glare 主题**：暖白纸面 + 墨灰字 + 单一深青强调色，长时间看代码不刺眼；代码高亮配色也换成日间色板。
+- **一套完整示例游戏**「黑曜石行动」：三关平台跳跃，瓦片关卡 + 金币 + 史莱姆 + 通关自动切场景，新建即可玩。
+- **另外三套模板**：平台跳跃（重力/瓦片/敌人/相机跟随）、俯视 RPG（八向移动/NPC/宝箱/触发区）、弹幕射击（对象模板生成/自动开火/粒子）。
 - **场景图编辑**：层级树、父子变换、拖拽移动、点选拾取、显隐、旋转缩放、z 序。
 - **游戏视图即编辑器视图**：同一个 GLSurfaceView，编辑态画网格 + 选中框，播放态跑物理和脚本，一键切换。
-- **脚本编辑器**：全屏等宽代码编辑，保存即编译，编译错误带行号写进控制台；右侧常驻 API 速查。
+- **瓦片地图页**：专门的一页 —— 画笔 / 矩形 / 填充 / 吸管 / 撤销，调色板直接从图集切格子，可改画布行列，可**导入自己的 PNG 图集**（按 32px 自动切分），落笔直接写进 C 侧 tilemap。
+- **代码编辑器**：等宽 + 语法高亮 + **代码补全**（补全和高亮都是 C 算的，逐键不卡），保存即编译，编译错误带行号写进控制台；右侧常驻 API 速查。
+- **AI 助手**：内置对话式生成，快捷提示「敌人 AI / 道具拾取 / 弹幕 / 解释代码 / 优化代码」，结果一键插入脚本；端点和 Key 在 App 内可改，只存本机。
+- **运行时特效**：`time_scale` 慢动作、`cam_bounds` 相机边界、`fade` 黑场转场、`shake` 屏震，全部一行脚本调用。
 - **零资产启动**：字体、角色、瓦片、音效全部在运行时程序化生成（`art/Assets.kt`），所以 APK 里没有一张图片、没有一个 wav。
 - **工程是纯文本**：`scene.json` + `scripts/*.fgs`，可以直接 `adb pull` 出来 diff，也能进 Git。
 
@@ -58,6 +67,7 @@ forge2d/
 │     │  ├─ NativeEngine.kt       # 全部 external fun（唯一 JNI 声明处）
 │     │  └─ EngineHost.kt         # GLSurfaceView + GL 线程任务队列
 │        ├─ art/Assets.kt         # 程序化生成图集与音效，上传成 GL 纹理
+│        ├─ data/AiClient.kt      # OpenAI 兼容 /chat/completions 客户端
 │        ├─ data/
 │     │  ├─ ProjectStore.kt       # 工程落盘（filesDir/projects/<id>/…）
 │     │  └─ Templates.kt          # 三套模板的 scene.json + 脚本
@@ -66,6 +76,9 @@ forge2d/
 │           ├─ HomeScreen.kt      # 工程列表 / 新建 / 删除
 │           ├─ EditorScreen.kt    # 顶栏 + 图标 Rail + 视口 + 右侧面板
 │           ├─ EditorState.kt     # 编辑器状态（唯一 native 调用编排层）
+│           ├─ TilemapPanel.kt    # 瓦片地图页（工具 / 调色板 / 画布 / 导入）
+│           ├─ CodeEditor.kt      # 高亮 + 补全（调 C）
+│           ├─ AiSheet.kt         # AI 面板与设置
 │           └─ ScriptEditorDialog.kt
 ├─ .github/workflows/android.yml  # CI：装 SDK/NDK → 构建 debug+release → 传 artifact
 ├─ gradle/wrapper/                # Gradle 8.9
@@ -106,7 +119,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 把两个 APK 传到 **Artifacts → forge2d-apk**。打 `v*` 标签还会自动发 Release 附 APK。
 
 ```bash
-git tag v3.0.0 && git push origin v3.0.0
+git tag v3.2.0 && git push origin v3.2.0
 ```
 
 ---
@@ -134,6 +147,8 @@ git tag v3.0.0 && git push origin v3.0.0
 ---
 
 ## 5. ForgeScript 速查
+
+> 完整语言参考、瓦片工作流、AI 配置、排错表都在 **[docs/DEVELOPING.md](docs/DEVELOPING.md)**。
 
 脚本是**事件块 + 语句**的小语言，编译成 AST 后按树遍历求值，无 GC 压力。
 
@@ -212,6 +227,12 @@ on touch(tx, ty) {
 `em` 是粒子发射器。这就是引擎的**全部**持久化状态——没有隐藏字段。
 
 ---
+
+## 6.5 签名
+
+debug 和 release **用同一个 keystore**（`app/forge2d-debug.keystore`，别名/密码都是 `forge2d`），
+所以两个 APK 可以互相覆盖安装，CI 里还有一步 `Verify unified signing` 会比对两包的证书 SHA-256，
+不一致直接 fail。要上架，换掉这个 keystore 即可，其它配置不用动。
 
 ## 7. 已知边界（诚实说明）
 

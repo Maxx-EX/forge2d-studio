@@ -126,3 +126,44 @@ typedef struct Node {
 | 新节点类型 | `NodeKind` 枚举 + `f2d_engine.c` 的绘制分支 + `Templates.kt` |
 | 新模板 | `Templates.kt` 加一个 `Template(...)` 和对应构造函数 |
 | 导出游戏 | 目前没做「打包成独立 APK」，最省事的做法是把 `EditorActivity` 换成 `GameActivity`（只留 `EngineView` + 播放），scene 从 assets 读 |
+---
+
+## 附录 · 3.2 增量（Obsidian 收尾）
+
+### A.1 `f2d_editor.c`（编辑器服务，纯 C）
+
+| 函数 | 复杂度 | 说明 |
+|---|---|---|
+| `f2d_editor_highlight` | O(n) | 手写 tokenizer，输出 `(startByte, lenByte, kind)` 扁平三元组；kind 1 关键字 / 2 内建 / 3 字符串 / 4 数字 / 5 注释 / 6 事件名 |
+| `f2d_editor_complete` | O(n + m) | 先扫 `var/let` 收集用户变量，再按前缀匹配 变量 → 内建 → 关键字 → `on` 后事件；返回 NUL 分隔 packed 名 |
+| `f2d_editor_word_at` | O(n) | 取光标处标识符 |
+| `f2d_tile_set/get/fill/rect/resize/count_nonzero/world_to_cell` | — | fill 用堆上显式栈做 4 邻域填充；resize 保留重叠区并零填充 |
+
+**为什么放在 C**：高亮每键一次、补全每次光标移动一次、画笔拖动每帧一次。放进 Kotlin 会持续分配字符串，
+放进 C 只有一次 JNI 往返 + 一个静态缓冲（`static int buf[4096*3]`）。
+
+### A.2 渲染补充
+
+- 天空：`f2d_engine_frame` 在 `f2d_render_begin` 之后画 18 条竖直色带，颜色由 `scene.bg` 向暗侧插值，
+  一次 draw 循环内完成，不额外分配。
+- 文字阴影：`LABEL` 先画一层 `alpha*0.55` 的黑字，偏移 `1.6 * fontScale`，再画正文。
+- 转场：`fade_alpha` 从 1 衰减到 0，最后以全屏四边形叠在场景之上。
+
+### A.3 高刷链路
+
+```
+MainActivity.HighRefresh.apply(activity)
+   display.supportedModes -> max refreshRate -> window.attributes.preferredDisplayModeId
+EngineView (API 30+)
+   holder.addCallback -> HighRefresh.pinSurface(holder.surface)
+   surface.setFrameRate(hz, FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+ForgeRenderer.onDrawFrame
+   dt = (now - last) / 1e9; clamp(0, 0.1); nativeFrame(dt)
+```
+
+引擎内部对 dt 没有任何"假设 60 帧"的常量：物理步进、动画、粒子、缓动全部按秒计。
+
+### A.4 编辑器与场景的边界
+
+`EditorState.activeScene` 是唯一真相：等于 `"Main"` 时保存写 `scene.json`，否则写 `scenes/<Name>.json`；
+`mainSceneJson` 缓存主场景内容，切回 `Main` 时直接用它，避免把子场景内容覆盖进主场景。

@@ -66,12 +66,41 @@ class EditorState(
     var tab by mutableStateOf(1)
     var dirty by mutableStateOf(false)
 
+    /* ---- tilemap authoring ---- */
+    var tileMode by mutableStateOf(false)
+    var tileTool by mutableStateOf(TILE_BRUSH)
+    var tilePaint by mutableStateOf(1)
+    var tileSetCols by mutableStateOf(8)
+    var tileSetRows by mutableStateOf(8)
+    var tileTexName by mutableStateOf("tiles")
+    var mapCols by mutableStateOf(0)
+    var mapRows by mutableStateOf(0)
+    var mapTiles by mutableStateOf(0)
+    var tileCells by mutableStateOf<IntArray>(IntArray(0))
+    var tileEpoch by mutableStateOf(0)
+    var tilesetBitmap by mutableStateOf<android.graphics.Bitmap?>(null)
+    private val undoStack = ArrayDeque<IntArray>()
+    var canUndo by mutableStateOf(false)
+
+    companion object {
+        const val TILE_BRUSH = 0
+        const val TILE_RECT = 1
+        const val TILE_FILL = 2
+        const val TILE_PICK = 3
+    }
+
     val selected: NodeInfo?
         get() = nodes.firstOrNull { it.id == selectedId }
 
+    var extraScenes by mutableStateOf<Map<String, String>>(emptyMap())
+    var activeScene by mutableStateOf("Main")
+    var mainSceneJson: String? = null
+
     fun boot() {
         scripts = ProjectStore.readScripts(ctx, projectId)
+        extraScenes = ProjectStore.readExtraScenes(ctx, projectId)
         val scene = ProjectStore.readScene(ctx, projectId) ?: "{}"
+        mainSceneJson = scene
         EngineHost.onGl {
             for ((name, src) in scripts) {
                 val idx = NativeEngine.nativeCompileScript(name, src)
@@ -80,6 +109,7 @@ class EditorState(
                 }
             }
             NativeEngine.nativeLoadScene(scene)
+            for ((sname, sjson) in extraScenes) NativeEngine.nativeRegisterScene(sname, sjson)
             NativeEngine.nativeRegisterScene("Main", NativeEngine.nativeSaveScene())
             NativeEngine.nativeSetGrid(gridOn, 32f)
             NativeEngine.nativeSetEditing(true)
@@ -240,6 +270,8 @@ class EditorState(
             NativeEngine.nativeSetPlaying(true)
             val player = parseNodes(sceneJsonNow).firstOrNull { it.tag == "player" }
             NativeEngine.nativeSetCamTarget(player?.id ?: -1)
+            NativeEngine.nativeTimeScale(1f)
+            NativeEngine.nativeFade(0.30f)
         }
     }
 
@@ -250,14 +282,182 @@ class EditorState(
             NativeEngine.nativeSetPlaying(false)
             NativeEngine.nativeSetCamTarget(-1)
             NativeEngine.nativeRestart()
+            NativeEngine.nativeTimeScale(1f)
             NativeEngine.nativeSetEditing(true)
         }
         refresh()
     }
 
+    /* ------------------------------------------------------------------ */
+    /* tilemap                                                             */
+    /* ------------------------------------------------------------------ */
+    fun tileNode(): NodeInfo? = nodes.firstOrNull { it.kind == 3 }
+
+    fun enterTileMode() {
+        var n = tileNode()
+        if (n == null) {
+            addNode(3, "Tilemap")
+            n = tileNode()
+        }
+        if (n != null) {
+            selectedId = n.id
+            EngineHost.onGl { NativeEngine.nativeSelect(n.id) }
+            tileMode = true
+            tab = 1
+            if (tilesetBitmap == null || tileTexName == "tiles") {
+                tilesetBitmap = com.forge2d.studio.art.Assets.builtinTiles()
+            }
+            refreshTileInfo()
+        }
+    }
+
+    fun screenToWorld(sx: Float, sy: Float): FloatArray? =
+        EngineHost.onGl { NativeEngine.nativeScreenToWorld(sx, sy) }
+
+    fun cellOf(wx: Float, wy: Float): IntArray? {
+        val n = tileNode() ?: return null
+        return EngineHost.onGl { NativeEngine.nativeTileWorldToCell(n.id, wx, wy) }
+    }
+
+    fun refreshTileInfo() {
+        val n = tileNode() ?: return
+        val info = EngineHost.onGl { NativeEngine.nativeTileInfo(n.id) }
+        if (info != null && info.size >= 5) {
+            mapCols = info[0]
+            mapRows = info[1]
+            tileSetCols = if (info[3] > 0) info[3] else 8
+            tileSetRows = if (info[4] > 0) info[4] else 8
+        }
+        val cells = EngineHost.onGl { NativeEngine.nativeTileCells(n.id) }
+        if (cells != null) {
+            tileCells = cells
+            mapTiles = cells.count { it != 0 }
+            tileEpoch++
+        }
+    }
+
+    private fun snapshot() {
+        undoStack.addLast(tileCells.copyOf())
+        while (undoStack.size > 24) undoStack.removeFirst()
+        canUndo = undoStack.isNotEmpty()
+    }
+
+    fun undo() {
+        val n = tileNode() ?: return
+        val prev = undoStack.removeLastOrNull() ?: return
+        canUndo = undoStack.isNotEmpty()
+        EngineHost.onGl { NativeEngine.nativeTileSetCells(n.id, prev) }
+        refreshTileInfo()
+    }
+
+    /** paints one cell from world coordinates; returns the cell that was touched */
+    fun paintAt(wx: Float, wy: Float, first: Boolean) {
+        val n = tileNode() ?: return
+        val cell = EngineHost.onGl { NativeEngine.nativeTileWorldToCell(n.id, wx, wy) } ?: return
+        if (cell.size < 2) return
+        val c = cell[0]
+        val r = cell[1]
+        if (c < 0 || r < 0 || c >= mapCols || r >= mapRows) return
+        if (first) snapshot()
+        when (tileTool) {
+            TILE_FILL -> {
+                val cur = EngineHost.onGl { NativeEngine.nativeTileGet(n.id, c, r) } ?: 0
+                EngineHost.onGl { NativeEngine.nativeTileFill(n.id, c, r, tilePaint, cur) }
+                refreshTileInfo()
+            }
+            TILE_RECT -> {
+                /* handled on release, this only tracks the anchor */
+            }
+            TILE_PICK -> {
+                val v = EngineHost.onGl { NativeEngine.nativeTileGet(n.id, c, r) } ?: 0
+                if (v > 0) tilePaint = v
+            }
+            else -> {
+                EngineHost.onGl { NativeEngine.nativePaintWorld(n.id, wx, wy, tilePaint) }
+                tileEpoch++
+            }
+        }
+    }
+
+    fun rectCommit(c0: Int, r0: Int, c1: Int, r1: Int) {
+        val n = tileNode() ?: return
+        snapshot()
+        EngineHost.onGl { NativeEngine.nativeTileRect(n.id, c0, r0, c1, r1, tilePaint) }
+        refreshTileInfo()
+    }
+
+    fun resizeMap(cols: Int, rows: Int) {
+        val n = tileNode() ?: return
+        snapshot()
+        EngineHost.onGl { NativeEngine.nativeTileResize(n.id, cols, rows) }
+        refreshTileInfo()
+        refresh()
+    }
+
+    fun clearMap() {
+        val n = tileNode() ?: return
+        snapshot()
+        EngineHost.onGl { NativeEngine.nativeTileRect(n.id, 0, 0, mapCols - 1, mapRows - 1, 0) }
+        refreshTileInfo()
+    }
+
+    fun importTileset(bitmap: android.graphics.Bitmap, tilePx: Int) {
+        val n = tileNode() ?: return
+        val w = bitmap.width
+        val h = bitmap.height
+        val setCols = (w / tilePx).coerceAtLeast(1)
+        val setRows = (h / tilePx).coerceAtLeast(1)
+        val name = "user_" + System.currentTimeMillis().toString(36)
+        EngineHost.onGl {
+            com.forge2d.studio.art.Assets.uploadBitmap(name, bitmap)
+            NativeEngine.nativeTileSetup(n.id, name, tilePx, setCols, setRows)
+        }
+        tileTexName = name
+        tilesetBitmap = bitmap
+        tileSetCols = setCols
+        tileSetRows = setRows
+        tilePaint = 1
+        refreshTileInfo()
+        refresh()
+        appendLog("[tileset] 导入 $name  ${setCols}x$setRows 格 @ ${tilePx}px")
+    }
+
+    fun newMapFromTileset(cols: Int, rows: Int, tilePx: Int) {
+        val n = tileNode() ?: return
+        snapshot()
+        EngineHost.onGl {
+            NativeEngine.nativeTileResize(n.id, cols, rows)
+            NativeEngine.nativeTileSetup(n.id, tileTexName, tilePx, tileSetCols, tileSetRows)
+        }
+        refreshTileInfo()
+        refresh()
+    }
+
+    /** loads another scene of the project into the editor */
+    fun switchScene(name: String) {
+        if (name == activeScene) return
+        val target = if (name == "Main") mainSceneJson else extraScenes[name]
+        if (target == null) return
+        saveToDisk()
+        EngineHost.onGl {
+            NativeEngine.nativeLoadScene(target)
+            NativeEngine.nativeRegisterScene("Main", NativeEngine.nativeSaveScene())
+        }
+        activeScene = name
+        tileMode = false
+        refresh()
+        refreshTileInfo()
+        appendLog("[scene] switched to $name")
+    }
+
     fun saveToDisk() {
         val json = EngineHost.onGl { NativeEngine.nativeSaveScene() } ?: sceneJson
-        ProjectStore.writeScene(ctx, projectId, json)
+        if (activeScene == "Main") {
+            mainSceneJson = json
+            ProjectStore.writeScene(ctx, projectId, json)
+        } else {
+            ProjectStore.writeExtraScene(ctx, projectId, activeScene, json)
+        }
         ProjectStore.touch(ctx, projectId, nodes.size)
         dirty = false
         status = "SAVED"

@@ -19,6 +19,7 @@ class EditorActivity : ComponentActivity() {
     companion object {
         const val EXTRA_ID = "projectId"
         const val EXTRA_NAME = "projectName"
+        const val EXTRA_PLAY = "autoPlay"
     }
 
     private var state: EditorState? = null
@@ -28,6 +29,7 @@ class EditorActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         EngineHost.appContext = applicationContext
+        HighRefresh.apply(this)
 
         val id = intent.getStringExtra(EXTRA_ID) ?: "local"
         val name = intent.getStringExtra(EXTRA_NAME) ?: "Project"
@@ -53,6 +55,7 @@ class EditorActivity : ComponentActivity() {
                         guard++
                     }
                     st.boot()
+                    if (intent.getBooleanExtra(EXTRA_PLAY, false)) st.play()
                 }
             }
         }

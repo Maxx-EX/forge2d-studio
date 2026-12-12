@@ -45,23 +45,40 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Build debug + release
+      - name: Build APK + AAB
+        env:
+          FORGE2D_AI_KEY: ${{ secrets.FORGE2D_AI_KEY }}
+          FORGE2D_AI_BASE: ${{ vars.FORGE2D_AI_BASE }}
+          FORGE2D_AI_MODEL: ${{ vars.FORGE2D_AI_MODEL }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug assembleRelease
+          ./gradlew --no-daemon --stacktrace             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m"             assembleDebug assembleRelease bundleRelease
+
+      - name: Verify unified signing
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          D1=$("$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep 'SHA-256' | awk '{print $NF}')
+          D2=$("$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep 'SHA-256' | awk '{print $NF}')
+          echo "debug   : $D1"
+          echo "release : $D2"
+          if [ "$D1" != "$D2" ]; then echo "::error::debug/release signatures differ"; exit 1; fi
+          echo "both APKs share one signing certificate" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect outputs
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Forge2D-Studio-debug.apk || true
           cp app/build/outputs/apk/release/app-release.apk dist/Forge2D-Studio-release.apk || true
+          cp app/build/outputs/bundle/release/app-release.aab dist/Forge2D-Studio-release.aab || true
           ls -lh dist
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
           name: forge2d-apk
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/*.aab
           if-no-files-found: error
           retention-days: 30
 
@@ -69,7 +86,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.apk
+          files: |
+            dist/*.apk
+            dist/*.aab
           body: |
-            Forge2D Studio — 手机端 2D 游戏引擎编辑器（C11 内核 + Kotlin/Compose 编辑器）
-            直接在 Android 上用 CMake / NDK 构建，模板可直接运行。
+            Forge2D Studio 3.2.0 (Obsidian)
+            手机端 2D 游戏工作台：C11 引擎内核 + Kotlin/Compose 编辑器，
+            CMake / NDK / AGP 8.7 / Gradle 8.9 构建，含示例游戏三关、瓦片地图、AI 面板。

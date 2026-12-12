@@ -1,6 +1,8 @@
 package com.forge2d.studio.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,12 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,78 +59,96 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
 
             /* ---------------- header ---------------- */
-            Box(
-                Modifier.fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Forge.accent.copy(alpha = 0.16f), Forge.bg)
+            Box(Modifier.fillMaxWidth().background(Forge.bgDeep)) {
+                /* blueprint grid */
+                Canvas(Modifier.fillMaxSize()) {
+                    val step = 26.dp.toPx()
+                    var x = 0f
+                    while (x < size.width) {
+                        drawLine(Forge.stroke.copy(alpha = 0.30f), Offset(x, 0f), Offset(x, size.height), 1f)
+                        x += step
+                    }
+                    var y = 0f
+                    while (y < size.height) {
+                        drawLine(Forge.stroke.copy(alpha = 0.30f), Offset(0f, y), Offset(size.width, y), 1f)
+                        y += step
+                    }
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            listOf(Forge.accent.copy(alpha = 0.16f), Forge.bgDeep.copy(alpha = 0.98f))
                         )
                     )
-                    .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 18.dp)
-            ) {
-                Column {
+                }
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(34.dp).clip(RoundedCornerShape(7.dp))
-                                .background(Forge.accent),
+                            Modifier.size(40.dp).clip(Forge.r10)
+                                .background(
+                                    Brush.linearGradient(listOf(Forge.accent, Color(0xFF1FA98F)))
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("F", color = Color.Black, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                            Text("F", color = Color(0xFF03110D), fontSize = 23.sp, fontWeight = FontWeight.Black)
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 "FORGE2D",
-                                color = Forge.text, fontSize = 22.sp,
-                                fontWeight = FontWeight.Black, letterSpacing = 3.sp
+                                color = Forge.text, fontSize = 25.sp,
+                                fontWeight = FontWeight.Black, letterSpacing = 3.5.sp
                             )
                             Text(
                                 "MOBILE 2D ENGINE · GEN 3 · OBSIDIAN",
                                 color = Forge.accent, fontSize = 8.sp,
-                                fontFamily = Forge.mono, letterSpacing = 1.sp
+                                fontFamily = Forge.mono, letterSpacing = 1.2.sp
+                            )
+                        }
+                        Box(
+                            Modifier.clip(RoundedCornerShape(100))
+                                .background(Forge.accentSoft)
+                                .border(1.dp, Forge.accent.copy(alpha = 0.35f), RoundedCornerShape(100))
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                "v" + NativeEngine.nativeVersion(),
+                                color = Forge.accent, fontSize = 8.sp,
+                                fontFamily = Forge.mono, fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text(
-                        "C11 内核 + Kotlin 编辑器。脚本、瓦片地图、粒子、AAudio 混音全部内置，\n" +
-                            "写完直接在这台手机上跑。",
-                        color = Forge.textDim, fontSize = 11.sp, lineHeight = 17.sp
+                        "C11 内核 + Kotlin 编辑器。脚本、瓦片地图、粒子、AAudio 混音全部内置，\n写完直接在这台手机上跑。",
+                        color = Forge.textDim, fontSize = 11.sp, lineHeight = 18.sp
                     )
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatChip("工程", projects.size.toString())
-                        StatChip("引擎", NativeEngine.nativeVersion().take(12))
-                        StatChip("渲染", "GLES 3.0")
-                        StatChip("NDK", "27")
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        HomeStat("工程", projects.size.toString(), Forge.accent)
+                        HomeStat("渲染", "GLES 3.0", Forge.violet)
+                        HomeStat("ABI", "3", Forge.amber)
+                        HomeStat("NDK", "27", Forge.textDim)
                     }
                 }
             }
-
-            HorizontalDivider(color = Forge.stroke)
+            Box(
+                Modifier.fillMaxWidth().height(1.dp)
+                    .background(Brush.horizontalGradient(listOf(Forge.accent.copy(alpha = 0.6f), Forge.stroke, Forge.stroke)))
+            )
 
             /* ---------------- toolbar ---------------- */
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(Modifier.size(width = 2.dp, height = 12.dp).background(Forge.accent, Forge.r2))
+                Spacer(Modifier.width(7.dp))
                 Text(
                     "我的工程",
                     color = Forge.text, fontSize = 12.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 1.sp
                 )
                 Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.clip(RoundedCornerShape(4.dp))
-                        .background(Forge.accent)
-                        .clickable { showNew = true }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        "+ 新建工程",
-                        color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold
-                    )
-                }
+                AccentButton("+ 新建工程") { showNew = true }
             }
 
             /* ---------------- list ---------------- */
@@ -138,18 +158,16 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("⌗", color = Forge.stroke, fontSize = 46.sp, fontFamily = Forge.mono)
+                    Text("⌗", color = Forge.strokeHi, fontSize = 46.sp, fontFamily = Forge.mono)
                     Spacer(Modifier.height(10.dp))
                     Text("还没有工程", color = Forge.textDim, fontSize = 13.sp)
-                    Text(
-                        "点右上角新建，选一个模板就能直接运行",
-                        color = Forge.textFaint, fontSize = 10.sp
-                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text("点右上角新建，选「示例游戏」直接开跑", color = Forge.textFaint, fontSize = 10.sp)
                 }
             } else {
                 LazyColumn(
                     Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     items(projects) { p ->
                         ProjectCard(
@@ -158,7 +176,16 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
                             onDelete = { pendingDelete = p }
                         )
                     }
-                    item { Spacer(Modifier.height(24.dp)) }
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            HorizontalDivider(color = Forge.stroke, modifier = Modifier.fillMaxWidth(0.6f))
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "C11 · CMake · NDK 27 · AGP 8.7 · Compose M3",
+                                color = Forge.textFaint, fontSize = 8.sp, fontFamily = Forge.mono
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -167,8 +194,8 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
             NewProjectDialog(
                 onDismiss = { showNew = false },
                 onCreate = { name, tpl ->
-                    val (scene, scripts) = Templates.build(tpl)
-                    val meta = ProjectStore.create(ctx, name, tpl, scene, scripts)
+                    val game = Templates.build(tpl)
+                    val meta = ProjectStore.create(ctx, name, tpl, game.main, game.scripts, game.extraScenes)
                     showNew = false
                     revision++
                     onOpen(meta)
@@ -205,43 +232,53 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
 }
 
 @Composable
-private fun StatChip(label: String, value: String) {
+private fun HomeStat(label: String, value: String, accent: Color) {
     Row(
-        Modifier.clip(RoundedCornerShape(4.dp))
-            .background(Forge.panelHi)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+        Modifier.clip(Forge.r4)
+            .background(Forge.panelHi.copy(alpha = 0.75f))
+            .border(1.dp, Forge.stroke, Forge.r4)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, color = Forge.textFaint, fontSize = 8.sp, fontFamily = Forge.mono)
         Spacer(Modifier.width(5.dp))
-        Text(value, color = Forge.text, fontSize = 9.sp, fontFamily = Forge.mono, fontWeight = FontWeight.Bold)
+        Text(value, color = accent, fontSize = 9.sp, fontFamily = Forge.mono, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 private fun ProjectCard(p: ProjectMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
-    Column(
+    Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Forge.r10)
             .background(Forge.panel)
+            .border(1.dp, Forge.stroke, Forge.r10)
             .clickable { onOpen() }
-            .padding(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        /* accent spine */
+        Box(
+            Modifier.width(3.dp).height(66.dp)
+                .background(Brush.verticalGradient(listOf(Forge.accent, Forge.accentDim)))
+        )
+        Row(
+            Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(5.dp))
-                    .background(Forge.panelHi),
+                Modifier.size(42.dp).clip(Forge.r6)
+                    .background(Forge.panelAlt)
+                    .border(1.dp, Forge.strokeHi.copy(alpha = 0.8f), Forge.r6),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     templateGlyph(p.template),
-                    color = Forge.accent, fontSize = 16.sp, fontFamily = Forge.mono
+                    color = Forge.accent, fontSize = 18.sp, fontFamily = Forge.mono
                 )
             }
-            Spacer(Modifier.width(11.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.name, color = Forge.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(2.dp))
+                Text(p.name, color = Forge.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Spacer(Modifier.height(3.dp))
                 Text(
                     "${p.template.uppercase()} · ${p.nodeCount} 节点 · ${ProjectStore.stamp(p.updatedAt)}",
                     color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono
@@ -262,6 +299,7 @@ private fun ProjectCard(p: ProjectMeta, onOpen: () -> Unit, onDelete: () -> Unit
 }
 
 private fun templateGlyph(t: String): String = when (t) {
+    "demo" -> "▶"
     "platformer" -> "▤"
     "rpg" -> "◈"
     "shmup" -> "▲"
@@ -282,8 +320,10 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, String) -
                 Text("工程名", color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono)
                 Spacer(Modifier.height(4.dp))
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
-                        .background(Forge.panelHi).padding(10.dp)
+                    Modifier.fillMaxWidth().clip(Forge.r4)
+                        .background(Forge.panelHi)
+                        .border(1.dp, Forge.stroke, Forge.r4)
+                        .padding(10.dp)
                 ) {
                     BasicTextField(
                         value = name,
@@ -304,8 +344,13 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, String) -
                     Row(
                         Modifier.fillMaxWidth()
                             .padding(vertical = 3.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (on) Forge.accent.copy(alpha = 0.14f) else Forge.panelHi)
+                            .clip(Forge.r4)
+                            .background(if (on) Forge.accentSoft else Forge.panelHi)
+                            .border(
+                                1.dp,
+                                if (on) Forge.accent.copy(alpha = 0.55f) else Color.Transparent,
+                                Forge.r4
+                            )
                             .clickable { tpl = t.id }
                             .padding(9.dp),
                         verticalAlignment = Alignment.CenterVertically

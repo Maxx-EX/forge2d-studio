@@ -60,7 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -75,7 +77,9 @@ import com.forge2d.studio.engine.EngineHost
 import com.forge2d.studio.engine.EngineView
 import com.forge2d.studio.engine.NativeEngine
 import kotlinx.coroutines.delay
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun EditorScreen(state: EditorState, onExit: () -> Unit) {
@@ -91,18 +95,40 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
         }
     }
 
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bmp = android.graphics.BitmapFactory.decodeStream(state.ctx.contentResolver.openInputStream(uri))
+                    ?: throw IllegalStateException("无法解码图片")
+                /* premultiplied ARGB is what the uploader expects */
+                val safe = if (bmp.config == android.graphics.Bitmap.Config.ARGB_8888) bmp
+                else bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                EngineHost.onGl { NativeEngine.nativeSetPlaying(false) }
+                state.importTileset(safe, 32)
+            } catch (t: Throwable) {
+                state.appendLog("[tileset] 导入失败: ${t.message}")
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Forge.bg).systemBarsPadding()) {
         TopBar(state, onExit, onScript = { scriptFile = state.scripts.keys.firstOrNull() ?: "main.fgs" })
         Row(Modifier.fillMaxWidth().weight(1f)) {
             Rail(state)
             Box(Modifier.weight(1f).fillMaxHeight()) { Viewport(state) }
             Box(Modifier.width(312.dp).fillMaxHeight().background(Forge.panel)) {
-                PanelHost(
-                    state = state,
-                    onOpenScript = { scriptFile = it },
-                    onNewScript = { showNewScript = true },
-                    onRename = { showRename = true }
-                )
+                if (state.tileMode) {
+                    TilemapPanel(state, onImport = { picker.launch("image/*") })
+                } else {
+                    PanelHost(
+                        state = state,
+                        onOpenScript = { scriptFile = it },
+                        onNewScript = { showNewScript = true },
+                        onRename = { showRename = true }
+                    )
+                }
             }
         }
     }
@@ -169,71 +195,98 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
 private fun TopBar(state: EditorState, onExit: () -> Unit, onScript: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().height(46.dp).background(Forge.panel),
+        Modifier.fillMaxWidth().height(50.dp)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(Forge.panel, Forge.panelTop, Forge.panel)
+                )
+            ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = { state.saveToDisk(); onExit() }) {
-            Icon(Icons.Default.ArrowBack, contentDescription = "back", tint = Forge.textDim, modifier = Modifier.size(18.dp))
+        IconAction(Icons.Default.ArrowBack, Forge.textDim, 18.dp) { state.saveToDisk(); onExit() }
+        Spacer(Modifier.width(2.dp))
+        Box(
+            Modifier.size(30.dp).clip(Forge.r6).background(Forge.accentSoft)
+                .border(1.dp, Forge.accent.copy(alpha = 0.35f), Forge.r6),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("F", color = Forge.accent, fontSize = 17.sp, fontWeight = FontWeight.Black)
         }
+        Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
-            Text(state.projectName, color = Forge.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "FORGE2D 3.0 · ${state.nodes.size} NODES · ${state.status}",
-                color = Forge.textFaint,
-                fontSize = 8.sp,
-                fontFamily = Forge.mono
+                state.projectName,
+                color = Forge.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                "GEN 3 · ${state.nodes.size} NODES · ${state.status}",
+                color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono, letterSpacing = 0.3.sp
             )
         }
         Pill(
-            text = if (state.playing) "RUNNING" else "EDIT",
-            color = if (state.playing) Forge.warn else Forge.accent
+            text = if (state.tileMode) "TILE" else if (state.playing) "RUNNING" else "EDIT",
+            color = if (state.tileMode) Forge.violet else if (state.playing) Forge.warn else Forge.accent,
+            onClick = { if (!state.playing) state.enterTileMode() }
         )
-        Spacer(Modifier.width(6.dp))
-        IconButton(onClick = { if (state.playing) state.stop() else state.play() }) {
-            Icon(
-                if (state.playing) Icons.Default.Stop else Icons.Default.PlayArrow,
-                contentDescription = "play",
-                tint = if (state.playing) Forge.danger else Forge.accent,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-        IconButton(onClick = { state.saveToDisk() }) {
-            Icon(Icons.Default.Save, contentDescription = "save", tint = Forge.textDim, modifier = Modifier.size(18.dp))
-        }
+        Spacer(Modifier.width(4.dp))
+        IconAction(
+            Icons.Default.GridOn,
+            if (state.tileMode) Forge.violet else Forge.textDim,
+            18.dp,
+            if (state.tileMode) Forge.violet.copy(alpha = 0.14f) else Color.Transparent
+        ) { if (state.tileMode) state.tileMode = false else state.enterTileMode() }
+        IconAction(
+            if (state.playing) Icons.Default.Stop else Icons.Default.PlayArrow,
+            if (state.playing) Forge.danger else Forge.accent,
+            24.dp,
+            if (state.playing) Forge.danger.copy(alpha = 0.12f) else Forge.accentSoft
+        ) { if (state.playing) state.stop() else state.play() }
+        IconAction(Icons.Default.Save, Forge.textDim, 18.dp) { state.saveToDisk() }
         Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "menu", tint = Forge.textDim, modifier = Modifier.size(18.dp))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            IconAction(Icons.Default.MoreVert, Forge.textDim, 18.dp) { menu = true }
+            DropdownMenu(
+                expanded = menu,
+                onDismissRequest = { menu = false },
+                containerColor = Forge.panelAlt
+            ) {
                 DropdownMenuItem(text = { Text("添加精灵", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.addNode(1, "Sprite")
+                    menu = false; state.addNode(1, "Sprite")
                 })
                 DropdownMenuItem(text = { Text("添加瓦片地图", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.addNode(3, "Tilemap")
+                    menu = false; state.addNode(3, "Tilemap"); state.refreshTileInfo()
                 })
                 DropdownMenuItem(text = { Text("添加粒子发射器", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.addNode(4, "Particles")
+                    menu = false; state.addNode(4, "Particles")
                 })
                 DropdownMenuItem(text = { Text("添加文字", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.addNode(2, "Label")
+                    menu = false; state.addNode(2, "Label")
                 })
                 DropdownMenuItem(text = { Text("删除选中节点", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.deleteSelected()
+                    menu = false; state.deleteSelected()
                 })
-                DropdownMenuItem(text = { Text(if (state.gridOn) "关闭网格" else "打开网格", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.toggleGrid()
+                HorizontalDivider(color = Forge.stroke)
+                DropdownMenuItem(text = { Text("瓦片地图页", fontSize = 12.sp) }, onClick = {
+                    menu = false; state.enterTileMode()
                 })
+                DropdownMenuItem(
+                    text = { Text(if (state.gridOn) "关闭网格" else "打开网格", fontSize = 12.sp) },
+                    onClick = { menu = false; state.toggleGrid() }
+                )
                 DropdownMenuItem(text = { Text("重置相机", fontSize = 12.sp) }, onClick = {
-                    menu = false
-                    state.setCamera(0f, 0f, 1f)
+                    menu = false; state.setCamera(0f, 0f, 1f)
                 })
-                DropdownMenuItem(text = { Text("导出场景 JSON", fontSize = 12.sp) }, onClick = {
+                if (state.extraScenes.isNotEmpty()) {
+                    HorizontalDivider(color = Forge.stroke)
+                    state.extraScenes.keys.forEach { name ->
+                        DropdownMenuItem(
+                            text = { Text("场景 · $name", fontSize = 12.sp) },
+                            onClick = { menu = false; state.switchScene(name) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = Forge.stroke)
+                DropdownMenuItem(text = { Text("保存 scene.json", fontSize = 12.sp) }, onClick = {
                     menu = false
                     state.saveToDisk()
                     state.appendLog("scene.json saved (${state.sceneJson.length} bytes)")
@@ -257,24 +310,26 @@ private fun Rail(state: EditorState) {
         Triple("脚本", Icons.Default.Code, 5)
     )
     Column(
-        Modifier.width(56.dp).fillMaxHeight().background(Forge.panel).padding(top = 4.dp),
+        Modifier.width(62.dp).fillMaxHeight()
+            .background(Brush.verticalGradient(listOf(Forge.panel, Forge.bg)))
+            .padding(top = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        /* brand tick */
         tabs.forEach { (label, icon, idx) ->
             RailButton(icon = icon, label = label, selected = state.tab == idx) { state.tab = idx }
         }
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = { state.toggleGrid() }) {
-            Icon(
-                Icons.Default.GridOn,
-                contentDescription = "grid",
-                tint = if (state.gridOn) Forge.accent else Forge.textFaint,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        IconButton(onClick = { state.refresh() }) {
-            Icon(Icons.Default.Refresh, contentDescription = "refresh", tint = Forge.textFaint, modifier = Modifier.size(16.dp))
-        }
+        DividerLine(0.7f)
+        ColSpacer(4)
+        IconAction(
+            Icons.Default.GridOn,
+            if (state.gridOn) Forge.accent else Forge.textFaint,
+            17.dp,
+            if (state.gridOn) Forge.accentSoft else Color.Transparent
+        ) { state.toggleGrid() }
+        IconAction(Icons.Default.Refresh, Forge.textFaint, 17.dp) { state.refresh() }
+        ColSpacer(6)
     }
 }
 
@@ -293,14 +348,45 @@ private fun Viewport(state: EditorState) {
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(state.playing) {
+                .pointerInput(state.playing, state.tileMode, state.tileTool) {
                     detectTapGestures { off ->
-                        if (state.playing) {
-                            EngineHost.onGl { NativeEngine.nativeTouch(0, off.x, off.y) }
-                        } else {
-                            val id = state.pick(off.x, off.y)
-                            state.select(id)
+                        when {
+                            state.playing -> EngineHost.onGl { NativeEngine.nativeTouch(0, off.x, off.y) }
+                            state.tileMode -> {
+                                val w = state.screenToWorld(off.x, off.y)
+                                if (w != null) {
+                                    if (state.tileTool == EditorState.TILE_RECT) {
+                                        val n = state.tileNode()
+                                        val c = if (n != null) state.cellOf(w[0], w[1]) else null
+                                        if (c != null) state.rectCommit(c[0], c[1], c[0], c[1])
+                                    } else {
+                                        state.paintAt(w[0], w[1], true)
+                                        state.refreshTileInfo()
+                                    }
+                                }
+                            }
+                            else -> {
+                                val id = state.pick(off.x, off.y)
+                                state.select(id)
+                            }
                         }
+                    }
+                }
+                .pointerInput(state.playing, state.tileMode, state.tileTool) {
+                    if (!state.playing && state.tileMode && state.tileTool == EditorState.TILE_BRUSH) {
+                        detectDragGestures(
+                            onDragStart = { off ->
+                                val w = state.screenToWorld(off.x, off.y)
+                                if (w != null) state.paintAt(w[0], w[1], true)
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val w = state.screenToWorld(change.position.x, change.position.y)
+                                if (w != null) state.paintAt(w[0], w[1], false)
+                            },
+                            onDragEnd = { state.refreshTileInfo() },
+                            onDragCancel = { state.refreshTileInfo() }
+                        )
                     }
                 }
                 .pointerInput(state.playing, state.zoom) {
@@ -332,31 +418,77 @@ private fun Viewport(state: EditorState) {
 
         /* stats hud */
         Row(
-            Modifier.align(Alignment.TopStart).padding(6.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Forge.panel.copy(alpha = 0.82f))
-                .border(1.dp, Forge.stroke, RoundedCornerShape(6.dp))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.align(Alignment.TopStart).padding(8.dp)
+                .clip(Forge.r6)
+                .background(Forge.shade.copy(alpha = 0.80f))
+                .border(1.dp, Color(0x33FFFFFF), Forge.r6)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val s = state.stats
             StatChip("FPS", ((s[0] * 10).roundToInt() / 10f).toString())
+            Hairline()
             StatChip("DRAW", s[2].toInt().toString(), Forge.violet)
+            Hairline()
             StatChip("QUAD", s[3].toInt().toString(), Forge.warn)
-            StatChip("NODE", s[4].toInt().toString(), Forge.textDim)
+            Hairline()
+            StatChip("NODE", s[4].toInt().toString(), Forge.onShade)
         }
 
         /* zoom cluster */
         Column(
-            Modifier.align(Alignment.TopEnd).padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.align(Alignment.TopEnd).padding(8.dp)
+                .clip(Forge.r10)
+                .background(Forge.shade.copy(alpha = 0.80f))
+                .border(1.dp, Color(0x33FFFFFF), Forge.r10)
+                .padding(2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             MiniButton("+") { state.setCamera(state.camX, state.camY, (state.zoom * 1.25f).coerceAtMost(6f)) }
+            Box(Modifier.size(width = 20.dp, height = 1.dp).background(Color(0x33FFFFFF)))
             MiniButton("−") { state.setCamera(state.camX, state.camY, (state.zoom / 1.25f).coerceAtLeast(0.15f)) }
+            Box(Modifier.size(width = 20.dp, height = 1.dp).background(Color(0x33FFFFFF)))
             MiniButton("◎") { state.setCamera(0f, 0f, 1f) }
         }
 
         if (state.playing) {
+            var slow by remember { mutableStateOf(false) }
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 122.dp)
+                    .clip(RoundedCornerShape(100))
+                    .background(Forge.shade.copy(alpha = 0.82f))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(100))
+                    .padding(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(1.0f to "1×", 0.35f to "0.35×").forEach { (v, label) ->
+                    val on = (v == 1.0f) != slow
+                    Box(
+                        Modifier.clip(RoundedCornerShape(100))
+                            .background(if (on) Forge.accentSoft else Color.Transparent)
+                            .clickable {
+                                slow = v != 1.0f
+                                EngineHost.onGl { NativeEngine.nativeTimeScale(v) }
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            label,
+                            color = if (on) Color(0xFF7BE8D4) else Color(0xFF9AA6B6),
+                            fontSize = 11.sp, fontFamily = Forge.mono, fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                Box(Modifier.size(width = 1.dp, height = 12.dp).background(Forge.stroke))
+                Box(
+                    Modifier.clip(RoundedCornerShape(100))
+                        .clickable { EngineHost.onGl { NativeEngine.nativeFade(0.4f) } }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text("FADE", color = Color(0xFFB9B2FF), fontSize = 11.sp, fontFamily = Forge.mono, fontWeight = FontWeight.Bold)
+                }
+            }
+
             Joystick(
                 Modifier.align(Alignment.BottomStart).padding(14.dp)
             ) { x, y -> EngineHost.onGl { NativeEngine.nativeSetAxis(0, x); NativeEngine.nativeSetAxis(1, y) } }
@@ -373,13 +505,21 @@ private fun Viewport(state: EditorState) {
                 }
             }
         } else {
-            Text(
-                "点击选择 · 拖动移动 · 双指? 用 ◎ 复位",
-                color = Forge.textFaint,
-                fontSize = 8.sp,
-                fontFamily = Forge.mono,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
-            )
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(8.dp)
+                    .clip(RoundedCornerShape(100))
+                    .background(Forge.shade.copy(alpha = 0.72f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "TAP 选择 · DRAG 移动 · ◎ 复位",
+                    color = Color(0xFFC9D3E0),
+                    fontSize = 9.sp,
+                    fontFamily = Forge.mono,
+                    letterSpacing = 0.3.sp
+                )
+            }
         }
     }
 }
@@ -393,7 +533,7 @@ private fun MiniButton(text: String, onClick: () -> Unit) {
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Forge.textDim, fontSize = 13.sp, fontFamily = Forge.mono)
+        Text(text, color = Color(0xFFDCE4EE), fontSize = 15.sp, fontFamily = Forge.mono)
     }
 }
 
@@ -404,10 +544,14 @@ private fun Joystick(modifier: Modifier, onChange: (Float, Float) -> Unit) {
     val radiusPx = with(density) { 42.dp.toPx() }
     Box(
         modifier
-            .size(112.dp)
+            .size(118.dp)
             .clip(CircleShape)
-            .background(Forge.panel.copy(alpha = 0.55f))
-            .border(1.dp, Forge.strokeHi, CircleShape)
+            .background(
+                Brush.radialGradient(
+                    listOf(Forge.panelHi.copy(alpha = 0.55f), Forge.bgDeep.copy(alpha = 0.65f))
+                )
+            )
+            .border(1.dp, Forge.strokeHi.copy(alpha = 0.9f), CircleShape)
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { knob = Offset.Zero },
@@ -425,14 +569,28 @@ private fun Joystick(modifier: Modifier, onChange: (Float, Float) -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Color(0x22FFFFFF), radius = size.minDimension / 2f * 0.75f)
+            val r = size.minDimension / 2f
+            drawCircle(Forge.accent.copy(alpha = 0.05f), radius = r * 0.78f)
+            drawCircle(Forge.strokeHi.copy(alpha = 0.55f), radius = r * 0.78f, style = Stroke(width = 1f))
+            for (i in 0 until 4) {
+                val a = (Math.PI / 2 * i).toFloat()
+                drawLine(
+                    Forge.textFaint.copy(alpha = 0.35f),
+                    Offset(r + cos(a - Math.PI.toFloat() / 2) * r * 0.62f, r + sin(a - Math.PI.toFloat() / 2) * r * 0.62f),
+                    Offset(r + cos(a - Math.PI.toFloat() / 2) * r * 0.82f, r + sin(a - Math.PI.toFloat() / 2) * r * 0.82f),
+                    strokeWidth = 1.5f
+                )
+            }
         }
         Box(
             Modifier
                 .offset { IntOffset(knob.x.roundToInt(), knob.y.roundToInt()) }
-                .size(44.dp)
+                .size(46.dp)
                 .clip(CircleShape)
-                .background(Forge.accent.copy(alpha = 0.65f))
+                .background(
+                    Brush.radialGradient(listOf(Forge.accent.copy(alpha = 0.75f), Forge.accentDim))
+                )
+                .border(1.dp, Forge.accent.copy(alpha = 0.9f), CircleShape)
         )
     }
 }
@@ -441,10 +599,12 @@ private fun Joystick(modifier: Modifier, onChange: (Float, Float) -> Unit) {
 private fun ActionButton(label: String, color: Color, onDown: (Boolean) -> Unit) {
     Box(
         Modifier
-            .size(66.dp)
+            .size(70.dp)
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.18f))
-            .border(2.dp, color.copy(alpha = 0.7f), CircleShape)
+            .background(
+                Brush.radialGradient(listOf(color.copy(alpha = 0.26f), color.copy(alpha = 0.10f)))
+            )
+            .border(1.5.dp, color.copy(alpha = 0.8f), CircleShape)
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     onDown(true)

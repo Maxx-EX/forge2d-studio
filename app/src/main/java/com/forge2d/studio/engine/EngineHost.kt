@@ -2,6 +2,7 @@ package com.forge2d.studio.engine
 
 import android.content.Context
 import android.opengl.GLSurfaceView
+import android.view.SurfaceHolder
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import com.forge2d.studio.art.Assets
@@ -105,6 +106,17 @@ class EngineView(context: Context) : GLSurfaceView(context) {
         setRenderer(forgeRenderer)
         renderMode = RENDERMODE_CONTINUOUSLY
         EngineHost.attach(this)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(h: SurfaceHolder) {
+                    com.forge2d.studio.HighRefresh.pinSurface(h.surface)
+                }
+                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) {
+                    com.forge2d.studio.HighRefresh.pinSurface(h.surface)
+                }
+                override fun surfaceDestroyed(h: SurfaceHolder) = Unit
+            })
+        }
     }
 
     override fun onDetachedFromWindow() {

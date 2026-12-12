@@ -13,7 +13,7 @@
 #include "f2d_scene.h"
 #include "f2d_script.h"
 
-#define F2D_VERSION "3.0.0"
+#define F2D_VERSION "3.2.0"
 #define F2D_BUILD_CODENAME "Obsidian"
 
 typedef struct {
@@ -42,6 +42,13 @@ void f2d_engine_set_camera(float x, float y, float zoom);
 void f2d_engine_set_cam_target(int node);
 int  f2d_engine_selected(void);
 void f2d_engine_select(int node);
+void f2d_engine_shake(float amp, float dur);
+/* 3.2 runtime polish */
+void  f2d_engine_set_time_scale(float v);
+float f2d_engine_time_scale(void);
+void  f2d_engine_set_camera_bounds(float x, float y, float w, float h);
+void  f2d_engine_clear_camera_bounds(void);
+void  f2d_engine_fade(float dur);
 F2DStats f2d_engine_stats(void);
 void f2d_engine_set_bg(float r, float g, float b);
 

@@ -35,6 +35,11 @@ static struct {
     bool editing;
     bool grid;
     float grid_size;
+    float shake_amp, shake_dur, shake_t;
+    float time_scale;
+    bool cam_bounded;
+    Rect cam_bounds;
+    float fade_alpha, fade_speed;
     int selected;
     double time;
     float fps;
@@ -115,6 +120,7 @@ int f2d_engine_init(int w, int h) {
     }
     f2d_audio_init();
     f2d_script_init();
+    E.time_scale = 1.0f;
     E.inited = true;
     f2d_log(F2D_LOG_INFO, "Forge2D %s '%s' booted (%dx%d)", F2D_VERSION, F2D_BUILD_CODENAME, w, h);
     return 1;
@@ -161,6 +167,36 @@ void f2d_engine_set_camera(float x, float y, float zoom) {
 }
 void f2d_engine_set_cam_target(int node) { E.cam_target = node; }
 int f2d_engine_selected(void) { return E.selected; }
+void f2d_engine_set_time_scale(float v) {
+    if (v < 0.0f) v = 0.0f;
+    if (v > 4.0f) v = 4.0f;
+    E.time_scale = v;
+}
+
+float f2d_engine_time_scale(void) { return E.time_scale; }
+
+void f2d_engine_set_camera_bounds(float x, float y, float w, float h) {
+    if (w < 0) w = 0;
+    if (h < 0) h = 0;
+    E.cam_bounds = (Rect){x, y, w, h};
+    E.cam_bounded = (w > 1.0f && h > 1.0f);
+}
+
+void f2d_engine_clear_camera_bounds(void) { E.cam_bounded = false; }
+
+/* full-screen dip to black; the game keeps running underneath */
+void f2d_engine_fade(float dur) {
+    if (dur < 0.05f) dur = 0.05f;
+    E.fade_alpha = 1.0f;
+    E.fade_speed = 1.0f / dur;
+}
+
+void f2d_engine_shake(float amp, float dur) {
+    E.shake_amp = amp;
+    E.shake_dur = dur > 0.01f ? dur : 0.25f;
+    E.shake_t = E.shake_dur;
+}
+
 void f2d_engine_select(int node) { E.selected = node; }
 void f2d_engine_set_bg(float r, float g, float b) {
     E.scene.bg = rgba(r, g, b, 1);
@@ -310,8 +346,8 @@ static int cmp_draw(const void* a, const void* b) {
 static void draw_grid(Renderer* r, Rect view) {
     float step = E.grid_size;
     if (step <= 1) step = 32;
-    Color minor = rgba(1, 1, 1, 0.05f);
-    Color major = rgba(1, 1, 1, 0.11f);
+    Color minor = rgba(0.75f, 0.85f, 1.0f, 0.045f);
+    Color major = rgba(0.75f, 0.85f, 1.0f, 0.10f);
     float x0 = floorf(view.x / step) * step;
     float y0 = floorf(view.y / step) * step;
     for (float x = x0; x < view.x + view.w; x += step) {
@@ -323,8 +359,8 @@ static void draw_grid(Renderer* r, Rect view) {
         f2d_draw_line(r, v2(view.x, y), v2(view.x + view.w, y), 1.0f / E.zoom, big ? major : minor);
     }
     /* axes */
-    f2d_draw_line(r, v2(view.x, 0), v2(view.x + view.w, 0), 1.5f / E.zoom, rgba(0.9f, 0.3f, 0.35f, 0.5f));
-    f2d_draw_line(r, v2(0, view.y), v2(0, view.y + view.h), 1.5f / E.zoom, rgba(0.35f, 0.7f, 0.95f, 0.5f));
+    f2d_draw_line(r, v2(view.x, 0), v2(view.x + view.w, 0), 1.5f / E.zoom, rgba(1.0f, 0.32f, 0.42f, 0.35f));
+    f2d_draw_line(r, v2(0, view.y), v2(0, view.y + view.h), 1.5f / E.zoom, rgba(0.30f, 0.72f, 1.0f, 0.35f));
 }
 
 static void draw_tilemap(Renderer* r, Node* n, Rect view) {
@@ -383,6 +419,8 @@ void f2d_engine_frame(float dt) {
     if (dt > 0.1f) dt = 0.1f;
     E.fps = E.fps * 0.9f + (1.0f / dt) * 0.1f;
 
+    dt *= E.time_scale;
+
     /* ---- simulate ---- */
     if (E.playing) {
         E.time += dt;
@@ -405,16 +443,47 @@ void f2d_engine_frame(float dt) {
             E.cam_x = f2d_lerpf(E.cam_x, tp.x, k);
             E.cam_y = f2d_lerpf(E.cam_y, tp.y, k);
         }
+        if (E.cam_bounded) {
+            float hw = (float)E.fb_w * 0.5f / E.zoom;
+            float hh = (float)E.fb_h * 0.5f / E.zoom;
+            float minx = E.cam_bounds.x + hw, maxx = E.cam_bounds.x + E.cam_bounds.w - hw;
+            float miny = E.cam_bounds.y + hh, maxy = E.cam_bounds.y + E.cam_bounds.h - hh;
+            E.cam_x = (minx > maxx) ? (E.cam_bounds.x + E.cam_bounds.w * 0.5f) : f2d_clampf(E.cam_x, minx, maxx);
+            E.cam_y = (miny > maxy) ? (E.cam_bounds.y + E.cam_bounds.h * 0.5f) : f2d_clampf(E.cam_y, miny, maxy);
+        }
     } else {
         f2d_scene_update(&E.scene, dt); /* keep authoring previews alive */
     }
 
     /* ---- render ---- */
     Renderer* r = &E.renderer;
-    f2d_render_begin(r, E.fb_w, E.fb_h, E.cam_x, E.cam_y, E.zoom);
+    float shx = 0, shy = 0;
+    if (E.shake_t > 0) {
+        E.shake_t -= dt;
+        if (E.shake_t < 0) E.shake_t = 0;
+        float k = E.shake_dur > 0.001f ? (E.shake_t / E.shake_dur) : 0;
+        float a = E.shake_amp * k * k;
+        shx = sinf((float)E.time * 61.0f) * a;
+        shy = cosf((float)E.time * 47.0f) * a;
+    }
+    f2d_render_begin(r, E.fb_w, E.fb_h, E.cam_x + shx, E.cam_y + shy, E.zoom);
     float half_w = (float)E.fb_w * 0.5f / E.zoom;
     float half_h = (float)E.fb_h * 0.5f / E.zoom;
     Rect view = {E.cam_x - half_w, E.cam_y - half_h, half_w * 2, half_h * 2};
+
+    /* sky: banded vertical gradient derived from the scene background */
+    {
+        Color top = E.scene.bg;
+        Color bot = rgba(top.r * 0.55f, top.g * 0.58f, top.b * 0.72f, 1.0f);
+        const int BANDS = 18;
+        for (int i = 0; i < BANDS; i++) {
+            float t0 = (float)i / BANDS, t1 = (float)(i + 1) / BANDS;
+            Color c = rgba(f2d_lerpf(top.r, bot.r, t0), f2d_lerpf(top.g, bot.g, t0),
+                           f2d_lerpf(top.b, bot.b, t0), 1.0f);
+            Rect band = {view.x, view.y + view.h * t0, view.w, view.h * (t1 - t0) + 0.5f};
+            f2d_draw_rect(r, band, 0, c);
+        }
+    }
 
     if (E.editing && E.grid) draw_grid(r, view);
 
@@ -454,8 +523,11 @@ void f2d_engine_frame(float dt) {
                 Vec2 wp = f2d_node_world_pos(&E.scene, i);
                 float sc = n->font_scale;
                 if (sc <= 0) sc = 1;
-                f2d_draw_text(r, n->font_tex, v2(wp.x - n->size.x * 0.5f + n->size.x * n->anchor.x, wp.y - 30 * sc * 0.5f),
-                              n->text, sc, n->tint, n->align);
+                Vec2 tp0 = v2(wp.x - n->size.x * 0.5f + n->size.x * n->anchor.x, wp.y - 30 * sc * 0.5f);
+                float off = 1.6f * sc;
+                Color sh = rgba(0.0f, 0.0f, 0.0f, 0.55f * n->tint.a);
+                f2d_draw_text(r, n->font_tex, v2(tp0.x + off, tp0.y + off), n->text, sc, sh, n->align);
+                f2d_draw_text(r, n->font_tex, tp0, n->text, sc, n->tint, n->align);
                 break;
             }
             case NODE_TILEMAP:
@@ -484,10 +556,26 @@ void f2d_engine_frame(float dt) {
         if (E.selected >= 0 && E.selected < F2D_MAX_NODES && E.scene.nodes[E.selected].alive) {
             Rect wr = f2d_node_world_rect(&E.scene, E.selected);
             float t = 2.0f / E.zoom;
-            f2d_draw_rect_outline(r, wr, 0, t, rgba(0.4f, 0.85f, 1.0f, 0.95f));
+            Color acc = rgba(0.23f, 0.88f, 0.75f, 0.95f);
+            f2d_draw_rect_outline(r, wr, 0, t, rgba(0.23f, 0.88f, 0.75f, 0.55f));
+            /* corner handles */
+            float hs = 5.0f / E.zoom;
+            f2d_draw_rect(r, (Rect){wr.x - hs * 0.5f, wr.y - hs * 0.5f, hs, hs}, 0, acc);
+            f2d_draw_rect(r, (Rect){wr.x + wr.w - hs * 0.5f, wr.y - hs * 0.5f, hs, hs}, 0, acc);
+            f2d_draw_rect(r, (Rect){wr.x - hs * 0.5f, wr.y + wr.h - hs * 0.5f, hs, hs}, 0, acc);
+            f2d_draw_rect(r, (Rect){wr.x + wr.w - hs * 0.5f, wr.y + wr.h - hs * 0.5f, hs, hs}, 0, acc);
             Vec2 p = f2d_node_world_pos(&E.scene, E.selected);
-            f2d_draw_circle(r, p, 4.0f / E.zoom, rgba(0.4f, 0.85f, 1.0f, 0.9f), 12);
+            f2d_draw_circle(r, p, 3.5f / E.zoom, rgba(0.23f, 0.88f, 0.75f, 0.95f), 12);
+            f2d_draw_line(r, v2(p.x - 9.0f / E.zoom, p.y), v2(p.x + 9.0f / E.zoom, p.y), 1.0f / E.zoom, rgba(0.23f, 0.88f, 0.75f, 0.45f));
+            f2d_draw_line(r, v2(p.x, p.y - 9.0f / E.zoom), v2(p.x, p.y + 9.0f / E.zoom), 1.0f / E.zoom, rgba(0.23f, 0.88f, 0.75f, 0.45f));
         }
+    }
+
+    /* transition fade */
+    if (E.fade_alpha > 0.001f) {
+        E.fade_alpha -= dt * E.fade_speed;
+        if (E.fade_alpha < 0) E.fade_alpha = 0;
+        f2d_draw_rect(r, view, 0, rgba(0.0f, 0.0f, 0.0f, E.fade_alpha));
     }
 
     f2d_render_end(r);
