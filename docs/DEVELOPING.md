@@ -216,6 +216,37 @@ on update(dt) {
 
 ---
 
+## 5.5 编辑器页面结构（4.0）
+
+```
+MainActivity ── HomeScreen           项目列表 / 新建（模板选择）
+      └─ EditorActivity ── StudioScreen
+                            ├ TopBar   ☰ · 项目名 · 运行/保存/工程
+                            ├ 页面 chip 条（横向滚动）
+                            ├ Drawer   7 个页面入口 + 工程文件树（+新建）
+                            └ 内容区
+                                SCENE    引擎视口 + HUD + 工具轨 + 节点列表 + 选中条 + 摇杆
+                                CODE     文件 chip 切换 + CodeEditor + AI + 保存/编译
+                                ANIM     控制面板 + 透出引擎的实时预览
+                                TILES    引擎视口 + 瓦片面板（画笔/矩形/填充/吸管/撤销）
+                                FILES    文件树：新建/改名/删除/导出 ZIP
+                                PACKAGE  工程统计 + 导出 + 构建信息 + 签名指纹
+                                CONSOLE  引擎日志
+```
+
+**为什么引擎视图常驻**：`EngineView`（GLSurfaceView）挂在 `StudioScreen` 最底层的 `Box` 里，
+所有页面画在它上一层。切换页面只换覆盖层，GL 上下文和 C 侧场景状态都不重建 ——
+否则每次切页都会触发 `nativeInit` 把场景清空。
+
+**指针路由**（`ScenePage.kt` 的 `SceneSurface`，单入口）：
+`playing` → `nativeTouch(phase, nx, ny)`；`tileMode` → `screenToWorld` 后 `paintAt`；
+否则 → `nativePick` 选中 / 拖动 `nudgeSelected`。
+
+**文件读写**：`ProjectStore` 全部走 `canonicalPath` 前缀校验，禁止 `../` 越出工程目录；
+`starterFor(name)` 按后缀给初始内容（`.fgs` 给带 `on start` 的脚本骨架）。
+
+---
+
 ## 6. 瓦片地图页
 
 从编辑器右上角瓦片图标或顶栏 `TILE` 进入，也可以从菜单"瓦片地图页"进。
@@ -328,6 +359,7 @@ on update(dt) {
 
 | 版本 | 关键变化 |
 |---|---|
+| 4.0.0 | **UI 全量重做**：`HomeScreen`（建项目即进编辑器）+ `StudioScreen`（顶栏 / 模态侧边栏 / 页面路由 / 状态条）+ 6 个独立页面（场景 · 代码 · 动画 · 瓦片 · 文件 · 打包 · 控制台）；侧边栏递归列出工程全部文件并按目录分组，支持**任意后缀**新建、改名、删除；新增 `ProjectStore` 通用文件 API（`listFiles/readFile/writeFile/createFile/deleteFile/renameFile/exportZip`）；新增动画页（图集 4×4 点选 + 帧数/fps/循环/乒乓 + 透出引擎的实时预览）与 JNI `nativeSetAnim/nativePlayAnim`；打包页（工程 ZIP 导出 / 场景 JSON 复制 / 运行时读签名 SHA-256）；引擎渲染视图常驻，切页面不重建 GL 上下文 |
 | 3.0.0 | 首个可用版本：C 引擎 9 模块 + Compose 编辑器 + CI 出包 |
 | 3.1.0 | 瓦片地图页、C 侧高亮/补全、AI 面板、三关示例游戏、统一签名校验 |
 | 3.3.0 | 系统层转浅色（窗口/状态栏/导航栏 + 深色图标）、release 开 R8 与资源压缩（11 MB → 1.5 MB）、C 侧 -O3 + gc-sections、空白模板改为完整起步工程、资源面板可视化（图集缩略图 / 精灵格点选 / 相册贴图）、`nativeSetSprite` |

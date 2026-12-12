@@ -57,6 +57,13 @@ object NativeEngine {
     external fun nativeCamFree()
     external fun nativeFade(dur: Float)
 
+    external fun nativeSetAnim(
+        id: Int, mode: Int, frames: Int, fps: Float,
+        loop: Boolean, pingpong: Boolean, frameW: Float
+    )
+
+    external fun nativePlayAnim(id: Int, play: Boolean)
+
     /** assigns a sprite slice (uv in 0..1) and optional strip animation */
     external fun nativeSetSprite(
         id: Int, tex: String,

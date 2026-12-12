@@ -204,6 +204,29 @@ class EditorState(
         refresh()
     }
 
+    /** recompiles every script file after an edit */
+    fun reloadScripts() {
+        scripts = ProjectStore.readScripts(ctx, projectId)
+        EngineHost.onGl {
+            for ((name, src) in scripts) {
+                val idx = NativeEngine.nativeCompileScript(name, src)
+                if (idx < 0) appendLog("compile failed: $name\n" + NativeEngine.nativeScriptError(idx))
+            }
+        }
+        appendLog("[script] recompiled ${scripts.size} file(s)")
+    }
+
+    fun applyAnim(frames: Int, fps: Float, loop: Boolean, pingpong: Boolean) {
+        val id = selectedId
+        if (id < 0) return
+        val f = frames.coerceAtLeast(1)
+        EngineHost.onGl {
+            NativeEngine.nativeSetAnim(id, if (f > 1) 1 else 0, f, fps, loop, pingpong, 1.0f / f)
+        }
+        dirty = true
+        refresh()
+    }
+
     /** applies one cell of the built-in actor sheet to the selected node */
     fun applyActorCell(cell: Int, frames: Int = 1) {
         val id = selectedId

@@ -21,10 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +37,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,219 +50,228 @@ import com.forge2d.studio.data.ProjectStore
 import com.forge2d.studio.data.Templates
 import com.forge2d.studio.engine.NativeEngine
 
+/** 项目列表页：唯一入口。选模板 → 新建 → 直接进编辑器。 */
 @Composable
 fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
     val ctx = LocalContext.current
     var revision by remember { mutableStateOf(0) }
     var showNew by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ProjectMeta?>(null) }
-
+    // 从编辑器返回时刷新列表（文件数/大小/更新时间都会变）
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) revision++
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
     val projects = remember(revision) { ProjectStore.list(ctx) }
 
-    Box(Modifier.fillMaxSize().background(Forge.bg)) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+    LazyColumn(
+        Modifier.fillMaxSize().background(Forge.bg).systemBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item { HomeHeader(projects.size) }
 
-            /* ---------------- header ---------------- */
-            Box(Modifier.fillMaxWidth().background(Forge.bgDeep)) {
-                /* blueprint grid — matchParentSize so the canvas never drives
-                   the measured height of this header block */
-                Canvas(Modifier.matchParentSize()) {
-                    val step = 26.dp.toPx()
-                    var x = 0f
-                    while (x < size.width) {
-                        drawLine(Forge.stroke.copy(alpha = 0.30f), Offset(x, 0f), Offset(x, size.height), 1f)
-                        x += step
-                    }
-                    var y = 0f
-                    while (y < size.height) {
-                        drawLine(Forge.stroke.copy(alpha = 0.30f), Offset(0f, y), Offset(size.width, y), 1f)
-                        y += step
-                    }
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            listOf(Forge.accent.copy(alpha = 0.16f), Forge.bgDeep.copy(alpha = 0.98f))
-                        )
-                    )
-                }
-                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 18.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(40.dp).clip(Forge.r10)
-                                .background(
-                                    Brush.linearGradient(listOf(Forge.accent, Color(0xFF1FA98F)))
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("F", color = Color(0xFF03110D), fontSize = 23.sp, fontWeight = FontWeight.Black)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "FORGE2D",
-                                color = Forge.text, fontSize = 25.sp,
-                                fontWeight = FontWeight.Black, letterSpacing = 3.5.sp
-                            )
-                            Text(
-                                "MOBILE 2D ENGINE · GEN 3 · OBSIDIAN",
-                                color = Forge.accent, fontSize = 8.sp,
-                                fontFamily = Forge.mono, letterSpacing = 1.2.sp
-                            )
-                        }
-                        Box(
-                            Modifier.clip(RoundedCornerShape(100))
-                                .background(Forge.accentSoft)
-                                .border(1.dp, Forge.accent.copy(alpha = 0.35f), RoundedCornerShape(100))
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                "v" + NativeEngine.nativeVersion(),
-                                color = Forge.accent, fontSize = 8.sp,
-                                fontFamily = Forge.mono, fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "C11 内核 + Kotlin 编辑器。脚本、瓦片地图、粒子、AAudio 混音全部内置，\n写完直接在这台手机上跑。",
-                        color = Forge.textDim, fontSize = 11.sp, lineHeight = 18.sp
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        HomeStat("工程", projects.size.toString(), Forge.accent)
-                        HomeStat("渲染", "GLES 3.0", Forge.violet)
-                        HomeStat("ABI", "3", Forge.amber)
-                        HomeStat("NDK", "27", Forge.textDim)
-                    }
-                }
-            }
-            Box(
-                Modifier.fillMaxWidth().height(1.dp)
-                    .background(Brush.horizontalGradient(listOf(Forge.accent.copy(alpha = 0.6f), Forge.stroke, Forge.stroke)))
-            )
-
-            /* ---------------- toolbar ---------------- */
+        item {
             Row(
-                Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(width = 2.dp, height = 12.dp).background(Forge.accent, Forge.r2))
-                Spacer(Modifier.width(7.dp))
+                Box(Modifier.size(width = 3.dp, height = 14.dp).background(Forge.accent, Forge.r2))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    "我的工程",
-                    color = Forge.text, fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                    "项目", color = Forge.text, fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp
                 )
                 Spacer(Modifier.weight(1f))
-                AccentButton("+ 新建工程") { showNew = true }
+                AccentButton("+ 新建项目") { showNew = true }
             }
+        }
 
-            /* ---------------- list ---------------- */
-            if (projects.isEmpty()) {
-                Column(
-                    Modifier.fillMaxSize().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("⌗", color = Forge.strokeHi, fontSize = 46.sp, fontFamily = Forge.mono)
-                    Spacer(Modifier.height(10.dp))
-                    Text("还没有工程", color = Forge.textDim, fontSize = 13.sp)
-                    Spacer(Modifier.height(3.dp))
-                    Text("点右上角新建，选「示例游戏」直接开跑", color = Forge.textFaint, fontSize = 10.sp)
-                }
-            } else {
-                LazyColumn(
-                    Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    items(projects) { p ->
-                        ProjectCard(
-                            p = p,
-                            onOpen = { onOpen(p) },
-                            onDelete = { pendingDelete = p }
+        if (projects.isEmpty()) {
+            item {
+                PanelCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text("还没有项目", color = Forge.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "点「+ 新建项目」选一个模板。每个模板都是能直接按运行的完整工程：\n" +
+                                "场景 + 脚本 + 资源引用全都齐了。",
+                            color = Forge.textDim, fontSize = 12.sp, lineHeight = 19.sp
                         )
                     }
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            HorizontalDivider(color = Forge.stroke, modifier = Modifier.fillMaxWidth(0.6f))
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                "C11 · CMake · NDK 27 · AGP 8.7 · Compose M3",
-                                color = Forge.textFaint, fontSize = 8.sp, fontFamily = Forge.mono
-                            )
-                        }
-                    }
                 }
             }
         }
 
-        if (showNew) {
-            NewProjectDialog(
-                onDismiss = { showNew = false },
-                onCreate = { name, tpl ->
-                    val game = Templates.build(tpl)
-                    val meta = ProjectStore.create(ctx, name, tpl, game.main, game.scripts, game.extraScenes)
-                    showNew = false
-                    revision++
-                    onOpen(meta)
-                }
+        items(projects) { p ->
+            val files = remember(p.id, revision) { ProjectStore.listFiles(ctx, p.id) }
+            val size = files.sumOf { it.size }
+            ProjectCard(
+                p = p,
+                fileCount = files.size,
+                sizeKb = size / 1024,
+                onOpen = { onOpen(p) },
+                onDelete = { pendingDelete = p }
             )
         }
 
-        pendingDelete?.let { p ->
-            AlertDialog(
-                onDismissRequest = { pendingDelete = null },
-                containerColor = Forge.panel,
-                title = { Text("删除工程", color = Forge.text, fontSize = 14.sp) },
-                text = {
-                    Text(
-                        "「${p.name}」的场景和脚本会被永久删除。",
-                        color = Forge.textDim, fontSize = 12.sp
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        ProjectStore.delete(ctx, p.id)
-                        pendingDelete = null
-                        revision++
-                    }) { Text("删除", color = Forge.danger, fontSize = 12.sp) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDelete = null }) {
-                        Text("取消", color = Forge.textDim, fontSize = 12.sp)
-                    }
+        item {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "FORGE2D ENGINE ${NativeEngine.nativeVersion()} · C11 · GLES3",
+                    color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "CMake · NDK 27 · AGP 8.7 · Gradle 8.9 · Compose M3",
+                    color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono
+                )
+            }
+        }
+    }
+
+    if (showNew) {
+        NewProjectDialog(
+            onDismiss = { showNew = false },
+            onCreate = { name, tpl ->
+                val game = Templates.build(tpl)
+                val meta = ProjectStore.create(ctx, name, tpl, game.main, game.scripts, game.extraScenes)
+                showNew = false
+                revision++
+                onOpen(meta)
+            }
+        )
+    }
+
+    pendingDelete?.let { p ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = Forge.panel,
+            title = { Text("删除项目", color = Forge.text, fontSize = 16.sp) },
+            text = {
+                Text(
+                    "「${p.name}」里的场景、脚本和所有文件都会被删除。",
+                    color = Forge.textDim, fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ProjectStore.delete(ctx, p.id)
+                    pendingDelete = null
+                    revision++
+                }) { Text("删除", color = Forge.danger, fontSize = 13.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) {
+                    Text("取消", color = Forge.textDim, fontSize = 13.sp)
                 }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomeHeader(count: Int) {
+    Box(Modifier.fillMaxWidth().background(Forge.bgDeep)) {
+        Canvas(Modifier.matchParentSize()) {
+            val step = 28.dp.toPx()
+            var x = 0f
+            while (x < size.width) {
+                drawLine(Forge.stroke.copy(alpha = 0.45f), Offset(x, 0f), Offset(x, size.height), 1f)
+                x += step
+            }
+            var y = 0f
+            while (y < size.height) {
+                drawLine(Forge.stroke.copy(alpha = 0.45f), Offset(0f, y), Offset(size.width, y), 1f)
+                y += step
+            }
+            drawRect(Brush.verticalGradient(listOf(Forge.accentSoft.copy(alpha = 0.8f), Color.Transparent)))
+        }
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 22.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(46.dp).clip(Forge.r10)
+                        .background(Brush.linearGradient(listOf(Forge.accent, Color(0xFF12A48D)))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("F2", color = Forge.onAccent, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Forge2D Studio",
+                        color = Forge.text, fontSize = 22.sp,
+                        fontWeight = FontWeight.Black, letterSpacing = (-0.3).sp
+                    )
+                    Text("手写 C11 引擎 · 手机端 2D 工作台", color = Forge.textDim, fontSize = 11.sp)
+                }
+                Box(
+                    Modifier.clip(RoundedCornerShape(100))
+                        .background(Forge.panel)
+                        .border(1.dp, Forge.stroke, RoundedCornerShape(100))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        "v${NativeEngine.nativeVersion()}",
+                        color = Forge.accent, fontSize = 10.sp,
+                        fontFamily = Forge.mono, fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "建项目 → 侧边栏翻文件 → 写脚本 → 摆动画 → 打包。\n引擎在手机上直接跑，改完一行就能按运行。",
+                color = Forge.textDim, fontSize = 12.sp, lineHeight = 20.sp
             )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomePill("项目", count.toString(), Forge.accent)
+                HomePill("引擎", "GEN 3", Forge.violet)
+                HomePill("渲染", "GLES 3.0", Forge.amber)
+                HomePill("ABI", "3", Forge.textDim)
+            }
         }
     }
 }
 
 @Composable
-private fun HomeStat(label: String, value: String, accent: Color) {
+private fun HomePill(label: String, value: String, tint: Color) {
     Row(
         Modifier.clip(Forge.r4)
-            .background(Forge.panelHi.copy(alpha = 0.75f))
+            .background(Forge.panel)
             .border(1.dp, Forge.stroke, Forge.r4)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Forge.textFaint, fontSize = 8.sp, fontFamily = Forge.mono)
+        Text(label, color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono)
         Spacer(Modifier.width(5.dp))
-        Text(value, color = accent, fontSize = 9.sp, fontFamily = Forge.mono, fontWeight = FontWeight.Bold)
+        Text(value, color = tint, fontSize = 10.sp, fontFamily = Forge.mono, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun ProjectCard(p: ProjectMeta, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectCard(
+    p: ProjectMeta,
+    fileCount: Int,
+    sizeKb: Long,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit
+) {
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             .clip(Forge.r10)
             .background(Forge.panel)
             .border(1.dp, Forge.stroke, Forge.r10)
             .clickable { onOpen() }
     ) {
-        /* accent spine */
         Box(
-            Modifier.width(3.dp).height(66.dp)
+            Modifier.width(4.dp).height(76.dp)
                 .background(Brush.verticalGradient(listOf(Forge.accent, Forge.accentDim)))
         )
         Row(
@@ -266,119 +279,137 @@ private fun ProjectCard(p: ProjectMeta, onOpen: () -> Unit, onDelete: () -> Unit
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(42.dp).clip(Forge.r6)
-                    .background(Forge.panelAlt)
-                    .border(1.dp, Forge.strokeHi.copy(alpha = 0.8f), Forge.r6),
+                Modifier.size(44.dp).clip(Forge.r6)
+                    .background(Forge.accentSoft)
+                    .border(1.dp, Forge.accent.copy(alpha = 0.25f), Forge.r6),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     templateGlyph(p.template),
-                    color = Forge.accent, fontSize = 18.sp, fontFamily = Forge.mono
+                    color = Forge.accentDim, fontSize = 18.sp, fontFamily = FontFamily.Monospace
                 )
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.name, color = Forge.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    p.name, color = Forge.text, fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1
+                )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "${p.template.uppercase()} · ${p.nodeCount} 节点 · ${ProjectStore.stamp(p.updatedAt)}",
-                    color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono
+                    "${p.template.uppercase()} · $fileCount 文件 · ${sizeKb} KB",
+                    color = Forge.textFaint, fontSize = 10.sp, fontFamily = Forge.mono
+                )
+                Text(
+                    "更新于 ${ProjectStore.stamp(p.updatedAt)}",
+                    color = Forge.textFaint, fontSize = 10.sp, fontFamily = Forge.mono
                 )
             }
             Text(
-                "打开 ›",
-                color = Forge.accent, fontSize = 10.sp,
+                "打开 ›", color = Forge.accent, fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(horizontal = 6.dp)
             )
             Text(
-                "✕",
-                color = Forge.textFaint, fontSize = 12.sp,
-                modifier = Modifier.clickable { onDelete() }.padding(6.dp)
+                "✕", color = Forge.textFaint, fontSize = 14.sp,
+                modifier = Modifier.clickable { onDelete() }.padding(8.dp)
             )
         }
     }
 }
 
 private fun templateGlyph(t: String): String = when (t) {
-    "demo" -> "▶"
+    "demo" -> "★"
     "platformer" -> "▤"
     "rpg" -> "◈"
     "shmup" -> "▲"
-    else -> "＋"
+    else -> "◻"
 }
 
 @Composable
 private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
-    var name by remember { mutableStateOf("Untitled") }
+    var name by remember { mutableStateOf("") }
     var tpl by remember { mutableStateOf(Templates.all.first().id) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Forge.panel,
-        title = { Text("新建工程", color = Forge.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) },
+        title = {
+            Text("新建项目", color = Forge.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        },
         text = {
             Column {
-                Text("工程名", color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono)
-                Spacer(Modifier.height(4.dp))
+                Text("项目名", color = Forge.textDim, fontSize = 11.sp, fontFamily = Forge.mono)
+                Spacer(Modifier.height(6.dp))
                 Box(
                     Modifier.fillMaxWidth().clip(Forge.r4)
-                        .background(Forge.panelHi)
+                        .background(Forge.bg)
                         .border(1.dp, Forge.stroke, Forge.r4)
-                        .padding(10.dp)
+                        .padding(11.dp)
                 ) {
+                    if (name.isEmpty()) {
+                        Text(
+                            "MyGame", color = Forge.textFaint,
+                            fontSize = 14.sp, fontFamily = Forge.mono
+                        )
+                    }
                     BasicTextField(
                         value = name,
                         onValueChange = { name = it },
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = Forge.text, fontSize = 12.sp, fontFamily = Forge.mono
+                            color = Forge.text, fontSize = 14.sp, fontFamily = Forge.mono
                         ),
                         cursorBrush = SolidColor(Forge.accent),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("起始模板", color = Forge.textFaint, fontSize = 9.sp, fontFamily = Forge.mono)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(16.dp))
+                Text("模板", color = Forge.textDim, fontSize = 11.sp, fontFamily = Forge.mono)
+                Spacer(Modifier.height(7.dp))
                 Templates.all.forEach { t ->
                     val on = t.id == tpl
                     Row(
                         Modifier.fillMaxWidth()
                             .padding(vertical = 3.dp)
-                            .clip(Forge.r4)
-                            .background(if (on) Forge.accentSoft else Forge.panelHi)
+                            .clip(Forge.r6)
+                            .background(if (on) Forge.accentSoft else Forge.bg)
                             .border(
                                 1.dp,
-                                if (on) Forge.accent.copy(alpha = 0.55f) else Color.Transparent,
-                                Forge.r4
+                                if (on) Forge.accent.copy(alpha = 0.45f) else Forge.stroke,
+                                Forge.r6
                             )
                             .clickable { tpl = t.id }
-                            .padding(9.dp),
+                            .padding(11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             if (on) "◉" else "○",
-                            color = if (on) Forge.accent else Forge.textFaint, fontSize = 11.sp
+                            color = if (on) Forge.accent else Forge.textFaint, fontSize = 13.sp
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(9.dp))
                         Column {
                             Text(
-                                "${t.name}  ·  ${t.tag}",
-                                color = if (on) Forge.text else Forge.textDim, fontSize = 11.sp
+                                t.name,
+                                color = if (on) Forge.text else Forge.textDim,
+                                fontSize = 13.sp,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
                             )
-                            Text(t.blurb, color = Forge.textFaint, fontSize = 8.sp)
+                            Text(t.blurb, color = Forge.textFaint, fontSize = 10.sp, lineHeight = 14.sp)
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name.ifBlank { "Untitled" }, tpl) }) {
-                Text("创建", color = Forge.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { onCreate(name.ifBlank { "MyGame" }, tpl) }) {
+                Text("创建并进入", color = Forge.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", color = Forge.textDim, fontSize = 12.sp) }
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = Forge.textDim, fontSize = 14.sp)
+            }
         }
     )
 }

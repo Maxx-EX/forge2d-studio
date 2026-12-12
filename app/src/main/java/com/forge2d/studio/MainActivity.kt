@@ -6,15 +6,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Surface
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.forge2d.studio.engine.EngineHost
-import com.forge2d.studio.ui.CodeHome
 import com.forge2d.studio.ui.ForgeTheme
 import com.forge2d.studio.ui.HomeScreen
 
@@ -30,18 +24,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ForgeTheme {
-                var browsing by remember {
-                    mutableStateOf(com.forge2d.studio.data.ProjectStore.list(this@MainActivity).isEmpty())
-                }
-                if (browsing) {
-                    BackHandler { browsing = false }
-                    HomeScreen(onOpen = { meta -> openEditor(meta.id, meta.name, play = false) })
-                } else {
-                    CodeHome(
-                        onRun = { meta -> openEditor(meta.id, meta.name, play = true) },
-                        onProjects = { browsing = true }
-                    )
-                }
+                HomeScreen(onOpen = { meta -> openEditor(meta.id, meta.name, play = false) })
             }
         }
     }

@@ -639,3 +639,32 @@ JNIEXPORT void JNICALL FN(nativeSetSprite)(JNIEnv* env, jclass cls, jint id, jst
     n->anim.loop = true;
     if (t) (*env)->ReleaseStringUTFChars(env, tex, t);
 }
+
+/* ------------------------------------------------------------------ */
+/* animation authoring (anim page)                                     */
+/* ------------------------------------------------------------------ */
+JNIEXPORT void JNICALL FN(nativeSetAnim)(JNIEnv* env, jclass cls, jint id, jint mode,
+                                         jint frames, jfloat fps, jboolean loop,
+                                         jboolean pingpong, jfloat frameW) {
+    (void)env; (void)cls;
+    Node* n = node_of(id);
+    if (!n) return;
+    int f = frames > 0 ? frames : 1;
+    n->anim.mode = mode;
+    n->anim.frame = 0;
+    n->anim.frame_count = f;
+    n->anim.fps = fps > 0 ? fps : 10.0f;
+    n->anim.t = 0;
+    n->anim.playing = true;
+    n->anim.loop = loop;
+    n->anim.pingpong = pingpong;
+    n->anim.dir = 1;
+    if (frameW > 0.001f) n->uv.w = frameW;
+}
+
+JNIEXPORT void JNICALL FN(nativePlayAnim)(JNIEnv* env, jclass cls, jint id, jboolean play) {
+    (void)env; (void)cls;
+    Node* n = node_of(id);
+    if (!n) return;
+    n->anim.playing = play;
+}

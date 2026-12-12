@@ -13,8 +13,8 @@ android {
         applicationId = "com.forge2d.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30210
-        versionName = "3.3.0"
+        versionCode = 40000
+        versionName = "4.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {

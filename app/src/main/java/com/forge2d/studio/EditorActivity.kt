@@ -9,7 +9,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.forge2d.studio.engine.EngineHost
-import com.forge2d.studio.ui.EditorScreen
+import com.forge2d.studio.ui.StudioScreen
 import com.forge2d.studio.ui.EditorState
 import com.forge2d.studio.ui.ForgeTheme
 import kotlinx.coroutines.delay
@@ -41,7 +41,7 @@ class EditorActivity : ComponentActivity() {
 
         setContent {
             ForgeTheme {
-                EditorScreen(state = st, onExit = {
+                StudioScreen(state = st, onExit = {
                     st.saveToDisk()
                     finish()
                 })

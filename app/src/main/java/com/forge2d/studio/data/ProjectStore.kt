@@ -89,7 +89,7 @@ object ProjectStore {
         o.put("template", meta.template)
         o.put("updatedAt", meta.updatedAt)
         o.put("nodeCount", meta.nodeCount)
-        o.put("engine", "3.0.0")
+        o.put("engine", "3.4.0")
         File(dir(ctx, id), "project.json").writeText(o.toString(2))
     }
 
@@ -151,6 +151,105 @@ object ProjectStore {
 
     fun deleteScript(ctx: Context, id: String, name: String) {
         File(File(dir(ctx, id), "scripts"), name).delete()
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* generic file tree (any extension, any depth)                        */
+    /* ------------------------------------------------------------------ */
+    data class ProjFile(val path: String, val size: Long, val modified: Long)
+
+    fun listFiles(ctx: Context, id: String): List<ProjFile> {
+        val root = dir(ctx, id)
+        val out = ArrayList<ProjFile>()
+        fun walk(d: File, prefix: String) {
+            val kids = d.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name })) ?: return
+            for (f in kids) {
+                if (f.name == "project.json") continue
+                val rel = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
+                if (f.isDirectory) walk(f, rel) else out.add(ProjFile(rel, f.length(), f.lastModified()))
+            }
+        }
+        walk(root, "")
+        return out
+    }
+
+    private fun safeFile(ctx: Context, id: String, path: String): File? {
+        val root = dir(ctx, id).canonicalFile
+        val f = File(root, path).canonicalFile
+        return if (f.path.startsWith(root.path)) f else null
+    }
+
+    fun readFile(ctx: Context, id: String, path: String): String? {
+        val f = safeFile(ctx, id, path) ?: return null
+        return if (f.exists() && f.isFile) f.readText() else null
+    }
+
+    fun writeFile(ctx: Context, id: String, path: String, text: String): Boolean {
+        val f = safeFile(ctx, id, path) ?: return false
+        f.parentFile?.mkdirs()
+        return try {
+            f.writeText(text); true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** default body for a freshly created file, by extension */
+    fun starterFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "fgs" -> "# $name\n\non start {\n  log(\"hello from $name\")\n}\n"
+        "json" -> "{\n  \"name\": \"$name\"\n}\n"
+        "txt", "md" -> "# $name\n"
+        "csv" -> "id,name,value\n1,example,0\n"
+        else -> ""
+    }
+
+    fun createFile(ctx: Context, id: String, path: String): Boolean {
+        val f = safeFile(ctx, id, path) ?: return false
+        if (f.exists()) return false
+        f.parentFile?.mkdirs()
+        return try {
+            f.writeText(starterFor(path)); true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    fun deleteFile(ctx: Context, id: String, path: String): Boolean {
+        val f = safeFile(ctx, id, path) ?: return false
+        return f.deleteRecursively()
+    }
+
+    fun renameFile(ctx: Context, id: String, from: String, to: String): Boolean {
+        val a = safeFile(ctx, id, from) ?: return false
+        val b = safeFile(ctx, id, to) ?: return false
+        if (!a.exists() || b.exists()) return false
+        b.parentFile?.mkdirs()
+        return a.renameTo(b)
+    }
+
+    fun projectSize(ctx: Context, id: String): Long =
+        listFiles(ctx, id).sumOf { it.size }
+
+    fun exportZip(ctx: Context, id: String, out: java.io.OutputStream): Int {
+        var count = 0
+        java.util.zip.ZipOutputStream(out).use { zip ->
+            val root = dir(ctx, id)
+            listFiles(ctx, id).forEach { pf ->
+                val f = File(root, pf.path)
+                if (!f.exists()) return@forEach
+                zip.putNextEntry(java.util.zip.ZipEntry(pf.path))
+                f.inputStream().use { it.copyTo(zip) }
+                zip.closeEntry()
+                count++
+            }
+            zip.putNextEntry(java.util.zip.ZipEntry("README.txt"))
+            zip.write(
+                ("Forge2D Studio project export\nproject: $id\nfiles: $count\n" +
+                    "open with Forge2D Studio 3.4+\n").toByteArray()
+            )
+            zip.closeEntry()
+        }
+        return count
     }
 
     fun delete(ctx: Context, id: String) {
