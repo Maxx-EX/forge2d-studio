@@ -6,7 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,16 +65,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.HorizontalDivider
+import com.forge2d.studio.art.Assets
 import com.forge2d.studio.engine.EngineHost
 import com.forge2d.studio.engine.EngineView
 import com.forge2d.studio.engine.NativeEngine
@@ -95,6 +102,7 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
         }
     }
 
+    var pickTarget by remember { mutableStateOf("tileset") }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri ->
@@ -106,7 +114,14 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
                 val safe = if (bmp.config == android.graphics.Bitmap.Config.ARGB_8888) bmp
                 else bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
                 EngineHost.onGl { NativeEngine.nativeSetPlaying(false) }
-                state.importTileset(safe, 32)
+                if (pickTarget == "texture") {
+                    val name = "user_" + System.currentTimeMillis().toString(36)
+                    Assets.uploadBitmap(name, safe)
+                    state.applyTexture(name)
+                    state.appendLog("[texture] 已导入 $name (${safe.width}×${safe.height})")
+                } else {
+                    state.importTileset(safe, 32)
+                }
             } catch (t: Throwable) {
                 state.appendLog("[tileset] 导入失败: ${t.message}")
             }
@@ -120,13 +135,15 @@ fun EditorScreen(state: EditorState, onExit: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight()) { Viewport(state) }
             Box(Modifier.width(312.dp).fillMaxHeight().background(Forge.panel)) {
                 if (state.tileMode) {
-                    TilemapPanel(state, onImport = { picker.launch("image/*") })
+                    TilemapPanel(state, onImport = { pickTarget = "tileset"; picker.launch("image/*") })
                 } else {
                     PanelHost(
                         state = state,
                         onOpenScript = { scriptFile = it },
                         onNewScript = { showNewScript = true },
-                        onRename = { showRename = true }
+                        onRename = { showRename = true },
+                        onPickTileset = { pickTarget = "tileset"; picker.launch("image/*") },
+                        onPickTexture = { pickTarget = "texture"; picker.launch("image/*") }
                     )
                 }
             }
@@ -626,7 +643,9 @@ private fun PanelHost(
     state: EditorState,
     onOpenScript: (String) -> Unit,
     onNewScript: () -> Unit,
-    onRename: () -> Unit
+    onRename: () -> Unit,
+    onPickTileset: () -> Unit,
+    onPickTexture: () -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -654,7 +673,7 @@ private fun PanelHost(
         Box(Modifier.fillMaxSize()) {
             when (state.tab) {
                 2 -> InspectorPanel(state, onRename)
-                3 -> AssetsPanel(state)
+                3 -> AssetsPanel(state, onPickTileset, onPickTexture)
                 4 -> ConsolePanel(state)
                 5 -> ScriptsPanel(state, onOpenScript, onNewScript)
                 else -> HierarchyPanel(state)
@@ -869,55 +888,150 @@ private fun StepBtn(text: String, onClick: () -> Unit) {
 /* assets                                                              */
 /* ------------------------------------------------------------------ */
 @Composable
-private fun AssetsPanel(state: EditorState) {
-    val kinds = listOf(
-        Triple("精灵节点", "带贴图的可见对象", 1),
-        Triple("文字节点", "位图字体标签", 2),
-        Triple("瓦片地图", "20x12 / 32px 地块", 3),
-        Triple("粒子发射器", "GPU 友好的粒子", 4)
-    )
+private fun AssetsPanel(
+    state: EditorState,
+    onPickTileset: () -> Unit,
+    onPickTexture: () -> Unit
+) {
+    val actors = Assets.actorsBitmap
+    val tiles = Assets.tilesBitmap
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        SectionLabel("textures")
-        listOf(
-            "actors" to "256×64 · 角色 / 敌人 / 道具",
-            "tiles" to "256×256 · 地形瓦片集",
-            "font" to "352×180 · 16×6 位图字体"
-        ).forEach { (name, desc) ->
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+        val sel = state.selected
+        SectionLabel("selection", trailing = {
+            Text(
+                if (sel == null) "未选中" else "#${sel.id} ${sel.name}",
+                color = if (sel == null) Forge.textFaint else Forge.accent,
+                fontSize = 9.sp, fontFamily = Forge.mono
+            )
+        })
+        if (sel == null) {
+            EmptyHint("先在层级或视口里选一个节点")
+        }
+
+        /* ---- actor sheet ---- */
+        SectionLabel("actors · 256×64 · 16 帧")
+        if (actors != null) {
+            PanelCard(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Box(
-                    Modifier.size(26.dp).clip(RoundedCornerShape(4.dp))
-                        .background(Forge.panelHi)
-                        .border(1.dp, Forge.stroke, RoundedCornerShape(4.dp)),
-                    contentAlignment = Alignment.Center
-                ) { Text(name.take(1).uppercase(), color = Forge.accent, fontSize = 12.sp) }
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(name, color = Forge.text, fontSize = 11.sp, fontFamily = Forge.mono)
-                    Text(desc, color = Forge.textFaint, fontSize = 8.sp)
+                Image(
+                    bitmap = actors.asImageBitmap(),
+                    contentDescription = "actors",
+                    modifier = Modifier.fillMaxWidth().height(70.dp).padding(8.dp),
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.None
+                )
+            }
+            /* clickable cells — same geometry as Assets.actorUv (4 x 4 grid) */
+            val img = actors.asImageBitmap()
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
+                for (row in 0 until 4) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (col in 0 until 4) {
+                            val cell = row * 4 + col
+                            val frames = when (cell) {
+                                Assets.A_HERO_WALK -> 3
+                                Assets.A_SLIME -> 3
+                                Assets.A_BAT -> 2
+                                else -> 1
+                            }
+                            Box(
+                                Modifier.weight(1f).aspectRatio(1f)
+                                    .clip(Forge.r4)
+                                    .background(Forge.panelAlt)
+                                    .border(1.dp, Forge.stroke, Forge.r4)
+                                    .clickable(enabled = sel != null) { state.applyActorCell(cell, frames) }
+                            ) {
+                                Canvas(Modifier.fillMaxSize().padding(2.dp)) {
+                                    val cw = img.width / 4f
+                                    val ch = img.height / 4f
+                                    drawImage(
+                                        image = img,
+                                        srcOffset = androidx.compose.ui.unit.IntOffset((col * cw).toInt(), (row * ch).toInt()),
+                                        srcSize = androidx.compose.ui.unit.IntSize(cw.toInt(), ch.toInt()),
+                                        dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+                                        filterQuality = FilterQuality.None
+                                    )
+                                }
+                                Text(
+                                    "$cell",
+                                    color = Forge.textFaint, fontSize = 8.sp, fontFamily = Forge.mono,
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                 }
             }
+        } else {
+            EmptyHint("引擎尚未就绪")
         }
+
+        /* ---- tileset ---- */
+        SectionLabel("tiles · 8×8 图集")
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (tiles != null) {
+                PanelCard(Modifier.size(64.dp)) {
+                    Image(
+                        bitmap = tiles.asImageBitmap(),
+                        contentDescription = "tiles",
+                        modifier = Modifier.fillMaxSize().padding(3.dp),
+                        contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.None
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text("内置 12 种地块", color = Forge.text, fontSize = 12.sp)
+                Text(
+                    "草 / 泥 / 石 / 砖 / 水 / 岩浆 / 单向 / 尖刺 / 梯 / 箱 / 火把 / 冰",
+                    color = Forge.textFaint, fontSize = 9.sp, lineHeight = 13.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssetAction("打开瓦片页") { state.enterTileMode() }
+            AssetAction("导入 PNG 图集") { onPickTileset() }
+        }
+
+        /* ---- textures ---- */
+        SectionLabel("textures")
+        AssetAction("把相册图片设为当前节点贴图", wide = true) { onPickTexture() }
+
         SectionLabel("add node")
+        val kinds = listOf(
+            Triple("精灵节点", "带贴图的可见对象", 1),
+            Triple("文字节点", "位图字体标签", 2),
+            Triple("瓦片地图", "20×12 / 32px 地块", 3),
+            Triple("粒子发射器", "GPU 友好的粒子", 4)
+        )
         kinds.forEach { (name, desc, kind) ->
             Row(
                 Modifier.fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                    .clip(Forge.r4)
                     .clickable { state.addNode(kind, name) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("+", color = Forge.accent, fontSize = 14.sp, modifier = Modifier.width(18.dp))
+                Text("+", color = Forge.accent, fontSize = 15.sp, modifier = Modifier.width(20.dp))
                 Column {
-                    Text(name, color = Forge.text, fontSize = 11.sp)
-                    Text(desc, color = Forge.textFaint, fontSize = 8.sp)
+                    Text(name, color = Forge.text, fontSize = 12.sp)
+                    Text(desc, color = Forge.textFaint, fontSize = 9.sp)
                 }
             }
         }
+
         SectionLabel("engine")
         Column(Modifier.padding(horizontal = 10.dp)) {
-            LabeledValue("version", "3.0.0 obsidian")
+            LabeledValue("version", NativeEngine.nativeVersion())
             LabeledValue("renderer", "GLES3 batcher")
             LabeledValue("physics", "AABB / circle / tilemap")
             LabeledValue("script", "ForgeScript tree-walk")
@@ -929,6 +1043,20 @@ private fun AssetsPanel(state: EditorState) {
             LabeledValue("particles", state.stats[6].toInt().toString())
         }
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun AssetAction(label: String, wide: Boolean = false, onClick: () -> Unit) {
+    Box(
+        (if (wide) Modifier.fillMaxWidth() else Modifier).padding(horizontal = if (wide) 8.dp else 0.dp)
+            .clip(Forge.r4)
+            .background(Forge.panel)
+            .border(1.dp, Forge.stroke, Forge.r4)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 9.dp)
+    ) {
+        Text(label, color = Forge.accent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 

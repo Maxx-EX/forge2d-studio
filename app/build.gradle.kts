@@ -13,8 +13,8 @@ android {
         applicationId = "com.forge2d.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30201
-        versionName = "3.2.1"
+        versionCode = 30210
+        versionName = "3.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -68,8 +68,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

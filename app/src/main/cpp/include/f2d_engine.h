@@ -13,7 +13,7 @@
 #include "f2d_scene.h"
 #include "f2d_script.h"
 
-#define F2D_VERSION "3.2.0"
+#define F2D_VERSION "3.3.0"
 #define F2D_BUILD_CODENAME "Obsidian"
 
 typedef struct {

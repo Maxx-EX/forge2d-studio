@@ -24,7 +24,9 @@ target_compile_options(forge2d PRIVATE
         -Wextra
         -Wno-unused-parameter
         -Wno-sign-compare
-        -O2
+        -O3
+        -fno-math-errno
+        -fomit-frame-pointer
         -fvisibility=hidden
         -ffunction-sections
         -fdata-sections)
@@ -36,6 +38,8 @@ find_library(LOG_LIB log)
 find_library(ANDROID_LIB android)
 find_library(GLES_LIB GLESv3)
 find_library(AAUDIO_LIB aaudio)
+
+target_link_options(forge2d PRIVATE -Wl,--gc-sections -Wl,--as-needed)
 
 target_link_libraries(forge2d
         ${LOG_LIB}

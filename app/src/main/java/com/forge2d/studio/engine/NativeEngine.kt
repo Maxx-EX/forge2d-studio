@@ -56,6 +56,13 @@ object NativeEngine {
     external fun nativeCamBounds(x: Float, y: Float, w: Float, h: Float)
     external fun nativeCamFree()
     external fun nativeFade(dur: Float)
+
+    /** assigns a sprite slice (uv in 0..1) and optional strip animation */
+    external fun nativeSetSprite(
+        id: Int, tex: String,
+        u: Float, v: Float, w: Float, h: Float,
+        frames: Int, fps: Float
+    )
     external fun nativeTileGet(id: Int, col: Int, row: Int): Int
     external fun nativeTileFill(id: Int, col: Int, row: Int, tile: Int, replace: Int): Int
     external fun nativeTileRect(id: Int, c0: Int, r0: Int, c1: Int, r1: Int, tile: Int): Int

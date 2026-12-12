@@ -23,7 +23,7 @@ object Templates {
         Template("rpg", "俯视 RPG", "八向移动 / NPC / 触发区 / 无重力世界", "TOP-DOWN"),
         Template("shmup", "弹幕射击", "对象模板生成 / 自动开火 / 粒子 / 定时器", "SHMUP"),
         Template("demo", "示例游戏 · 黑曜石行动", "三关完整平台游戏：瓦片关卡 / 敌人 / 金币 / 通关切场景", "FULL GAME"),
-        Template("empty", "空白工程", "只有一个相机和网格，从零开始", "BLANK")
+        Template("empty", "空白工程", "地面 + 主角 + 金币 + 4 个基础脚本，带初始代码直接开跑", "BLANK")
     )
 
     /** a full game: main scene + extra scenes + scripts */
@@ -391,17 +391,167 @@ object Templates {
         return scene("Main", 0f, 0f, nodes) to scripts
     }
 
+    /**
+     * 「空白」不是空场景：给出一个能立刻跑起来的最小骨架 ——
+     * 地面瓦片图、主角（含物理与脚本）、三枚金币、HUD 提示、相机边界，
+     * 外加 4 个基础脚本文件（含一份注释版语法速查 guide.fgs）。
+     */
     private fun empty(): Pair<String, Map<String, String>> {
-        val nodes = listOf(
-            node(0, "World"),
-            node(1, "Camera", x = 0f, y = 0f)
+        val lv = Level(40, 18).apply {
+            ground(0, 39, 16)
+            platform(8, 11, 13)
+            platform(18, 21, 11)
+            platform(28, 31, 13)
+            coin(9, 11); coin(19, 9); coin(29, 11)
+            startC = 3; startR = 14
+        }
+
+        val tileArr = JSONArray()
+        lv.tiles.forEach { tileArr.put(it) }
+
+        val nodes = ArrayList<JSONObject>()
+        val world = node(0, "World")
+        world.script("world.fgs")
+        nodes.add(world)
+
+        val ground = node(1, "Ground", kind = 3, x = 0f, y = 0f, w = (lv.cols * 32).toFloat(), h = (lv.rows * 32).toFloat())
+        ground.put("ax", 0.0)
+        ground.put("ay", 0.0)
+        ground.put("z", 0)
+        ground.tilemapTex("tiles")
+        val tm = ground.getJSONObject("tm")
+        tm.put("cols", lv.cols)
+        tm.put("rows", lv.rows)
+        tm.put("tile", 32.0)
+        tm.put("setCols", 8)
+        tm.put("setRows", 8)
+        tm.put("tiles", tileArr)
+        nodes.add(ground)
+
+        val hero = node(2, "Hero", kind = 1, x = lv.startC * 32f + 16f, y = lv.startR * 32f + 16f, w = 32f, h = 44f)
+        hero.sprite("actors", Assets.A_HERO_WALK, frames = 3, fps = 10f)
+        hero.put("z", 20)
+        hero.tag("player")
+        hero.body(2, 13f, 21f, gravity = 1f, fric = 0.35f)
+        hero.script("player.fgs")
+        nodes.add(hero)
+
+        var id = 3
+        for ((i, c) in lv.coins.withIndex()) {
+            val coin = node(id++, "Coin$i", kind = 1, x = c[0] * 32f + 16f, y = c[1] * 32f + 16f, w = 24f, h = 24f)
+            coin.sprite("actors", Assets.A_COIN)
+            coin.put("z", 12)
+            coin.body(3, 11f, 11f, gravity = 0f, layer = 2, mask = 1)
+            coin.tag("coin")
+            coin.script("coin.fgs")
+            nodes.add(coin)
+        }
+
+        val hud = node(id++, "HUD", kind = 2, x = 0f, y = -60f, w = 320f, h = 22f, parent = 2)
+        hud.put("text", "摇杆移动 · JUMP 跳跃 · 碰金币计数")
+        hud.put("fontScale", 0.85)
+        hud.put("align", 1)
+        hud.put("z", 90)
+        nodes.add(hud)
+
+        return scene("Main", 0f, 1800f, nodes) to mapOf(
+            "player.fgs" to STARTER_PLAYER,
+            "coin.fgs" to COIN_SCRIPT,
+            "world.fgs" to STARTER_WORLD,
+            "guide.fgs" to GUIDE_SCRIPT
         )
-        return scene("Main", 0f, 900f, nodes) to mapOf("main.fgs" to EMPTY_SCRIPT)
     }
 
     /* ------------------------------------------------------------------ */
     /* scripts                                                             */
     /* ------------------------------------------------------------------ */
+    /* ------------------------------------------------------------------ */
+    /* 空白工程的初始代码                                                   */
+    /* ------------------------------------------------------------------ */
+    private const val STARTER_PLAYER = """# player.fgs · 主角控制器（可以直接改）
+# 内建：ix iy 摇杆轴 / x y 位置 / vx vy 速度 / grounded 着地 / dt 帧时间
+# 想调手感就改下面这三个数字
+
+var speed = 215        # 水平速度
+var jump_force = 660   # 起跳初速度
+var coyote_max = 0.12  # 土狼时间（离地后还能跳的宽限）
+
+var coyote = 0
+
+on start {
+  log("hero ready · speed=" + speed)
+}
+
+on update(dt) {
+  # 水平推进（保留竖直速度，交给重力）
+  push(ix * speed, vy)
+
+  if (grounded == 1) {
+    coyote = coyote_max
+  } else {
+    coyote = coyote - dt
+  }
+
+  if (action("jump") == 1 && coyote > 0) {
+    push(ix * speed, -jump_force)
+    coyote = 0
+    emit(6)
+    play("jump")
+  }
+
+  # 松开跳跃键就截断上升速度 -> 可变跳跃高度
+  if (action("jump") == 0 && vy < -180) {
+    push(0, -(vy * 0.55))
+  }
+
+  # 掉出世界 -> 淡出重开
+  if (y > 700) {
+    fade(0.3)
+    restart()
+  }
+}
+"""
+
+    private const val STARTER_WORLD = """# world.fgs · 挂在 World 根节点上
+# 相机边界 = 地图像素尺寸，镜头不会拍到关卡外的空白
+
+on start {
+  cam_bounds(0, 0, 1280, 576)
+  log("world bounds 1280x576")
+}
+"""
+
+    private const val GUIDE_SCRIPT = """# guide.fgs · 这份文件只是速查表，删掉也不影响运行
+#
+# ── 变量 ────────────────────────────────
+# var hp = 3
+# var name = "Slime"
+#
+# ── 事件 ────────────────────────────────
+# on start { }          场景开始
+# on update(dt) { }     每帧
+# on collide(other) { } 碰到 other 节点
+# on touch(x, y) { }    点屏幕
+#
+# ── 动作 ────────────────────────────────
+# move(dx, dy)  setpos(x, y)  push(vx, vy)  impulse(vx, vy)
+# scale(sx, sy)  rotate(deg)  tint("#ff00ff00")  alpha(0.5)
+# hide()  show()  emit(12)  text("hi")  destroy()
+# play("coin")  loop_sound("bgm")
+# shake(4, 0.2)  fade(0.4)  time_scale(0.35)  cam_bounds(0,0,1280,576)
+# restart()  goto_scene("Level2")  spawn("Slime", x, y)
+# log("debug")
+#
+# ── 查询 ────────────────────────────────
+# grounded  vy  x  y  ix  iy  dt  time  cam_x  cam_y
+# find_x("Slime")  find_tag_x("enemy")  tag_count("coin")
+# dist(ax, ay, bx, by)  dist_to("Hero")  overlap("Goal")
+# action("jump")  axis(0)  pressed("fire")
+#
+# ── 数学 ────────────────────────────────
+# rand(a,b) abs sin cos floor ceil round sqrt sign min max clamp lerp
+"""
+
     private const val PLAYER_SCRIPT = """# ForgeScript · 平台跳跃角色
 # ix / iy = 虚拟摇杆轴 ( -1 .. 1 )
 # action("jump") = 跳跃按钮是否按住

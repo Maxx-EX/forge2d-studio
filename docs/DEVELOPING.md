@@ -1,6 +1,6 @@
 # Forge2D Studio · 开发者文档
 
-> 版本 **3.2.0 (Obsidian)** · 引擎代号 GEN 3 · 包名 `com.forge2d.studio`
+> 版本 **3.3.0 (Obsidian)** · 引擎代号 GEN 3 · 包名 `com.forge2d.studio`
 > 一份文档讲清：怎么构建、引擎内部怎么跑、脚本怎么写、瓦片地图怎么用、AI 怎么接、APK 怎么签。
 
 ---
@@ -306,7 +306,8 @@ on update(dt) {
 - `app/forge2d-debug.keystore`，alias / storepass / keypass 全部 `forge2d`，
   **debug 与 release 共用这一张证书** —— 同一台机器上 debug 包可以直接覆盖安装 release 包。
 - CI 用 `apksigner verify --print-certs` 取两个包的 SHA-256 做一致性校验，不一致构建立刻失败。
-- 产物体积：debug ≈ 17 MB（含 3 ABI + 调试符号），release ≈ 11 MB。
+- 产物体积：debug ≈ 17 MB（3 ABI + 调试符号），release ≈ **1.5 MB**（R8 全量 shrink + `shrinkResources`，
+  `material-icons-extended` 里没用到的图标会被删掉；`-keep class com.forge2d.studio.**` 保证 JNI 符号与类名不被改写）。
 
 ---
 
@@ -329,4 +330,5 @@ on update(dt) {
 |---|---|
 | 3.0.0 | 首个可用版本：C 引擎 9 模块 + Compose 编辑器 + CI 出包 |
 | 3.1.0 | 瓦片地图页、C 侧高亮/补全、AI 面板、三关示例游戏、统一签名校验 |
+| 3.3.0 | 系统层转浅色（窗口/状态栏/导航栏 + 深色图标）、release 开 R8 与资源压缩（11 MB → 1.5 MB）、C 侧 -O3 + gc-sections、空白模板改为完整起步工程、资源面板可视化（图集缩略图 / 精灵格点选 / 相册贴图）、`nativeSetSprite` |
 | 3.2.0 | 浅色 low-glare 设计体系、代码直进首页、240 Hz 高刷、时间缩放 / 相机边界 / 淡出 / 文字阴影、相机钳制、version catalog、AAB 产物、本文档 |

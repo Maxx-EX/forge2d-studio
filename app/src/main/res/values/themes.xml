@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Forge2D" parent="android:Theme.Material.NoActionBar">
+    <!-- 浅色 low-glare：窗口底色与系统栏统一成纸面灰白，状态栏图标用深色 -->
+    <style name="Theme.Forge2D" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
-        <item name="android:statusBarColor">#0B0E15</item>
-        <item name="android:navigationBarColor">#0B0E15</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 </resources>

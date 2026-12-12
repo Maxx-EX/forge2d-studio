@@ -615,3 +615,27 @@ JNIEXPORT void JNICALL FN(nativeFade)(JNIEnv* env, jclass cls, jfloat dur) {
     (void)env; (void)cls;
     f2d_engine_fade(dur);
 }
+
+/* ------------------------------------------------------------------ */
+/* sprite authoring (asset picker)                                     */
+/* ------------------------------------------------------------------ */
+JNIEXPORT void JNICALL FN(nativeSetSprite)(JNIEnv* env, jclass cls, jint id, jstring tex,
+                                           jfloat u, jfloat v, jfloat w, jfloat h,
+                                           jint frames, jfloat fps) {
+    (void)env; (void)cls;
+    Node* n = node_of(id);
+    if (!n) return;
+    const char* t = (*env)->GetStringUTFChars(env, tex, NULL);
+    if (n->kind == NODE_EMPTY || n->kind == NODE_LABEL) n->kind = NODE_SPRITE;
+    n->tex = (t && t[0]) ? f2d_tex_lookup(t) : -1;
+    n->uv = (Rect){u, v, w, h};
+    int f = frames > 0 ? frames : 1;
+    n->anim.mode = f > 1 ? 1 : 0;
+    n->anim.frame = 0;
+    n->anim.frame_count = f;
+    n->anim.fps = fps > 0 ? fps : 10.0f;
+    n->anim.t = 0;
+    n->anim.playing = true;
+    n->anim.loop = true;
+    if (t) (*env)->ReleaseStringUTFChars(env, tex, t);
+}

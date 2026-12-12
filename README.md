@@ -7,7 +7,7 @@
 
 | | |
 |---|---|
-| 引擎版本 | `3.2.0` · codename **Obsidian** |
+| 引擎版本 | `3.3.0` · codename **Obsidian** |
 | 内核 | C11，零第三方依赖，9 个模块 / ~4.8k 行 |
 | 编辑器 | Kotlin 2.0 + Compose（Material3，浅色 low-glare 主题），~4.2k 行 |
 | 渲染 | OpenGL ES 3.0，单 VBO 批渲染，预乘 alpha，天空渐变 + 文字软阴影 |
@@ -17,6 +17,7 @@
 | 编辑器服务 | 语法高亮 / 代码补全 / 瓦片绘制 **用 C 写**（`f2d_editor.c`） |
 | AI | 内置 OpenAI 兼容对话，生成脚本 / 解释报错，可直接插入编辑器 |
 | 音频 | AAudio 低延迟，16 voice 软件混音，失败自动降级静音 |
+| 体积 | release **1.5 MB**（R8 + 资源压缩，`-keep com.forge2d.studio.**` 保住 JNI 绑定） |
 | 最低系统 | Android 8.0（API 26），arm64-v8a / armeabi-v7a / x86_64 |
 
 ---
@@ -24,6 +25,8 @@
 ## 1. 它能做什么
 
 - **打开即代码**：启动不进列表，直接打开上次工程的脚本 —— 改一行、点「运行」就跑；左上角箭头才进工程列表。
+- **空白工程 = 起步工程**：不是空场景，而是地面瓦片 + 主角（物理 + 控制器脚本）+ 金币 + HUD + 相机边界，外加 `player.fgs / coin.fgs / world.fgs / guide.fgs` 四个基础文件，`guide.fgs` 是一份注释版语法速查。
+- **资源面板可视化**：actors 图集 16 格缩略图直接点选套到选中节点（走/史莱姆/蝙蝠自动带帧动画）、tiles 图集预览、一键把相册图片设为当前节点贴图、一键进瓦片页。
 - **浅色 low-glare 主题**：暖白纸面 + 墨灰字 + 单一深青强调色，长时间看代码不刺眼；代码高亮配色也换成日间色板。
 - **一套完整示例游戏**「黑曜石行动」：三关平台跳跃，瓦片关卡 + 金币 + 史莱姆 + 通关自动切场景，新建即可玩。
 - **另外三套模板**：平台跳跃（重力/瓦片/敌人/相机跟随）、俯视 RPG（八向移动/NPC/宝箱/触发区）、弹幕射击（对象模板生成/自动开火/粒子）。
@@ -119,7 +122,7 @@ export ANDROID_SDK_ROOT=/path/to/android-sdk
 把两个 APK 传到 **Artifacts → forge2d-apk**。打 `v*` 标签还会自动发 Release 附 APK。
 
 ```bash
-git tag v3.2.0 && git push origin v3.2.0
+git tag v3.3.0 && git push origin v3.3.0
 ```
 
 ---

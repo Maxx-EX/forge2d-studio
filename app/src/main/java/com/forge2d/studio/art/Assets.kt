@@ -76,12 +76,23 @@ object Assets {
     }
 
     /** the built-in 8x8 tileset bitmap, for the palette UI */
-    fun builtinTiles(): Bitmap = buildTiles()
+    fun builtinTiles(): Bitmap = tilesBitmap ?: buildTiles()
+
+    /** kept alive (not recycled) so the asset browser can show real thumbnails */
+    var actorsBitmap: Bitmap? = null
+        private set
+    var tilesBitmap: Bitmap? = null
+        private set
 
     fun uploadAll() {
-        upload("font", buildFont())
-        upload("actors", buildActors())
-        upload("tiles", buildTiles())
+        val font = buildFont()
+        val actors = buildActors()
+        val tiles = buildTiles()
+        actorsBitmap = actors
+        tilesBitmap = tiles
+        upload("font", font)
+        upload("actors", actors, recycle = false)
+        upload("tiles", tiles, recycle = false)
         registerSounds()
     }
 

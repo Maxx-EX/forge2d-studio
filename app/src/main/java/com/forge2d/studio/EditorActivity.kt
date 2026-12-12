@@ -36,6 +36,7 @@ class EditorActivity : ComponentActivity() {
         val st = EditorState(applicationContext, id, name)
         state = st
 
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = true
         hideSystemBars()
 
         setContent {

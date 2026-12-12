@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.forge2d.studio.art.Assets
 import com.forge2d.studio.data.ProjectStore
 import com.forge2d.studio.engine.EngineHost
 import com.forge2d.studio.engine.NativeEngine
@@ -199,6 +200,29 @@ class EditorState(
         val id = selectedId
         if (id < 0) return
         EngineHost.onGl { NativeEngine.nativeSetFloat(id, key, v) }
+        dirty = true
+        refresh()
+    }
+
+    /** applies one cell of the built-in actor sheet to the selected node */
+    fun applyActorCell(cell: Int, frames: Int = 1) {
+        val id = selectedId
+        if (id < 0) return
+        val uv = Assets.actorUv(cell)
+        EngineHost.onGl {
+            NativeEngine.nativeSetSprite(id, "actors", uv[0], uv[1], uv[2], uv[3], frames, if (frames > 1) 10f else 0f)
+        }
+        dirty = true
+        refresh()
+    }
+
+    /** applies the whole texture (or a custom uploaded one) to the selected node */
+    fun applyTexture(name: String, uv: FloatArray = floatArrayOf(0f, 0f, 1f, 1f)) {
+        val id = selectedId
+        if (id < 0) return
+        EngineHost.onGl {
+            NativeEngine.nativeSetSprite(id, name, uv[0], uv[1], uv[2], uv[3], 1, 0f)
+        }
         dirty = true
         refresh()
     }
