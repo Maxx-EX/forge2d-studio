@@ -60,8 +60,9 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
 
             /* ---------------- header ---------------- */
             Box(Modifier.fillMaxWidth().background(Forge.bgDeep)) {
-                /* blueprint grid */
-                Canvas(Modifier.fillMaxSize()) {
+                /* blueprint grid — matchParentSize so the canvas never drives
+                   the measured height of this header block */
+                Canvas(Modifier.matchParentSize()) {
                     val step = 26.dp.toPx()
                     var x = 0f
                     while (x < size.width) {
@@ -79,7 +80,7 @@ fun HomeScreen(onOpen: (ProjectMeta) -> Unit) {
                         )
                     )
                 }
-                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 20.dp)) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.size(40.dp).clip(Forge.r10)
