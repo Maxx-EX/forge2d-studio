@@ -1,0 +1,24 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+app/.cxx/
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.hprof
+
+# Kotlin compiler scratch
+.kotlin/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# logs
+*.log
