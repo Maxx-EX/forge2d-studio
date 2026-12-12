@@ -82,7 +82,8 @@ fun CodeHome(
     }
 
     val project = meta ?: run {
-        HomeScreen(onOpen = { /* 列表里点开 -> 交给上层 */ })
+        /* 没有任何工程时回到列表，让用户先建一个 */
+        LaunchedEffect(Unit) { onProjects() }
         return
     }
 

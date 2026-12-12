@@ -28,7 +28,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             ForgeTheme {
-                var browsing by remember { mutableStateOf(false) }
+                var browsing by remember {
+                    mutableStateOf(com.forge2d.studio.data.ProjectStore.list(this@MainActivity).isEmpty())
+                }
                 if (browsing) {
                     BackHandler { browsing = false }
                     HomeScreen(onOpen = { meta -> openEditor(meta.id, meta.name, play = false) })
